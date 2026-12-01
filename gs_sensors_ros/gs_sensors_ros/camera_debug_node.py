@@ -46,7 +46,6 @@ class CameraDebugNode(Node):
         self.declare_parameter("surfel_lowpass", "auto")
 
         # Rasterizer options (gsplat2d-rendering README "Rendering options")
-        self.declare_parameter("exact_tiles", False)
         self.declare_parameter("max_sigma", 0.0)
         self.declare_parameter("near_crossing", False)
 
@@ -162,7 +161,6 @@ class CameraDebugNode(Node):
             screen_size_min_pixels=float(self.get_parameter("screen_size_min_pixels").value),
             octree_lod=octree_lod,
             lod_leaf_pixel_threshold=float(self.get_parameter("lod_leaf_pixel_threshold").value),
-            exact_tiles=bool(self.get_parameter("exact_tiles").value),
             max_sigma=float(self.get_parameter("max_sigma").value),
             near_crossing=bool(self.get_parameter("near_crossing").value),
         )

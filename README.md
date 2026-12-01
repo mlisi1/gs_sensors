@@ -104,7 +104,6 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 
 | Argument | Default | Meaning |
 |---|---|---|
-| `exact_tiles` | `false` | Bin each splat only to the tiles its ellipse touches -- same image, fewer splat-tile pairs |
 | `max_sigma` | `0.0` (off) | Truncate splats at this many std devs instead of their exact `alpha_min` contour. Faster, slightly different image |
 | `near_crossing` | `false` | Draw the in-front part of discs crossing the near plane. Off culls them, as the old kernel did; each one costs a whole-image footprint |
 
@@ -115,9 +114,9 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 | `culling_enabled` | `true` | Octree frustum culling (GPU-native) |
 | `build_index` | `false` | Build (and cache) the octree index if none exists yet next to the PLY |
 | `leaf_max` | `5000` | Max splats per octree leaf |
-| `culling_narrow_phase` | `false` | Exact per-point frustum refinement on top of the leaf-level test. Measured close to a wash on the real test model (its own trained-scene octree leaves are already tight) -- may still help on sparser/scattered models |
+| `culling_narrow_phase` | `false` | **Deprecated by the library** (warns once if on): per-splat frustum refinement on top of the leaf test. Correct, but costs 1-6 ms per frame on real models without saving rasterizer work |
 | `culling_margin` | `0.0` | Slack for `culling_narrow_phase`'s test, since it checks splat centers, not rendered footprint -- raise if splats visibly pop at frame edges |
-| `screen_size_culling` | `false` | Culls splats whose projected footprint is below `screen_size_min_pixels`. Measured close to a wash on the real test model -- its own pass cost roughly offset what it saved |
+| `screen_size_culling` | `false` | **Deprecated by the library** (warns once if on): culls splats whose projected footprint is below `screen_size_min_pixels`. The kernel already rejects tiny splats cheaply, so this only adds time |
 | `screen_size_min_pixels` | `1.0` | Projected-radius threshold in pixels for `screen_size_culling` |
 | `octree_lod` | `false` | Two-level LOD: distant/small octree leaves render as one merged proxy splat instead of all their individual ones. Needs `build_index:=true` once to compute proxies (slower than a normal index build). Measured close to a wash (or a net loss, at aggressive thresholds) on the real test model at typical viewing distances -- see `TODO.md` before enabling |
 | `lod_leaf_pixel_threshold` | `16.0` | Projected-radius threshold in pixels below which a whole leaf collapses to its proxy when `octree_lod:=true` |
@@ -256,8 +255,11 @@ numbers and why. The two changes that *did* measure as clear, unconditional wins
 flags at all: gathering raw tensors by contiguous octree-leaf slices, and genuine (not
 round-tripped) float16 storage at `compression_level >= 1`. The gsplat2d-rendering update
 that replaced the Inria kernel with the library's own rasterizer reports 2.7-3.6x faster
-rasterization at 52-57 dB PSNR parity (see its `docs/rasterizer.md`); on this project's
-7.19M-splat test model a 640x480 D435 frame renders in ~10-12 ms.
+rasterization at 52-57 dB PSNR parity (see its `docs/rasterizer.md`), and its later
+performance passes (through `19fe92d`) roughly halved that again. On this project's 7.19M-splat
+test model a 640x480 D435 frame renders in a few ms, full or culled. Culled renders now match
+full ones: earlier versions dropped large splats centred just outside the view. At the one
+pose measured, culling no longer beats rendering everything (see `TODO.md`).
 
 ## Testing without Gazebo: `test_package`
 

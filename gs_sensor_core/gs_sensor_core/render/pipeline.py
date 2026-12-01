@@ -53,8 +53,8 @@ class CameraRasterizer:
                  culling_narrow_phase: bool = False, culling_margin: float = 0.0,
                  screen_size_culling: bool = False, screen_size_min_pixels: float = 1.0,
                  octree_lod: bool = False, lod_leaf_pixel_threshold: float = 16.0,
-                 exact_tiles: bool = False, max_sigma: float = 0.0, near_crossing: bool = False):
-        """exact_tiles/max_sigma/near_crossing are the library rasterizer's
+                 max_sigma: float = 0.0, near_crossing: bool = False):
+        """max_sigma/near_crossing are the library rasterizer's
         own options, passed straight through (see gsplat2d-rendering's
         README "Rendering options"). All off by default, matching the
         library."""
@@ -68,7 +68,7 @@ class CameraRasterizer:
             culling_margin=culling_margin, screen_size_culling=screen_size_culling,
             screen_size_min_pixels=screen_size_min_pixels, octree_lod=octree_lod,
             lod_leaf_pixel_threshold=lod_leaf_pixel_threshold,
-            exact_tiles=exact_tiles, max_sigma=max_sigma, near_crossing=near_crossing)
+            max_sigma=max_sigma, near_crossing=near_crossing)
 
     def render(self, pose_gs: Pose, profile: bool = False) -> RenderResult:
         """`pose_gs` must already be in GS-training space (see frames.py) and

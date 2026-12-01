@@ -40,9 +40,6 @@ def generate_launch_description():
                               description="auto/true/false: render with the 2DGS screen-space "
                                           "low-pass. Must match how the model was trained; 'auto' "
                                           "reads the PLY's 'comment surfel_lowpass' header, else on"),
-        DeclareLaunchArgument("exact_tiles", default_value="false",
-                              description="Bin each splat only to the tiles its ellipse touches "
-                                          "(same image, fewer splat-tile pairs)"),
         DeclareLaunchArgument("max_sigma", default_value="0.0",
                               description="Truncate splats at this many std devs instead of their "
                                           "exact alpha_min contour (0 = off). Faster, slightly "
@@ -137,7 +134,6 @@ def generate_launch_description():
             "target_sh_degree": ParameterValue(LaunchConfiguration("target_sh_degree"), value_type=int),
             "opacity_threshold": ParameterValue(LaunchConfiguration("opacity_threshold"), value_type=float),
             "surfel_lowpass": LaunchConfiguration("surfel_lowpass"),
-            "exact_tiles": ParameterValue(LaunchConfiguration("exact_tiles"), value_type=bool),
             "max_sigma": ParameterValue(LaunchConfiguration("max_sigma"), value_type=float),
             "near_crossing": ParameterValue(LaunchConfiguration("near_crossing"), value_type=bool),
             "culling_enabled": ParameterValue(LaunchConfiguration("culling_enabled"), value_type=bool),
