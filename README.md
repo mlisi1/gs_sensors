@@ -20,27 +20,31 @@ limitations.
 ## Setup
 
 ```bash
-# 1. Submodules (pulls the diff-surfel-rasterization CUDA kernel; carries
-#    Inria's non-commercial research license, see its LICENSE.md -- and the
-#    GS-LiDAR fork, for the LiDAR branch, same license family)
+# 1. Submodules: gsplat2d-rendering (camera branch, Apache-2.0, its own CUDA
+#    rasterizer) and the GS-LiDAR fork (LiDAR branch; its kernel carries
+#    Inria's non-commercial research license, see LICENSE_gaussian_splatting.md)
 git submodule update --init --recursive
 
 # 2. gs_sensor_core
 pip install -e gs_sensor_core
 
-# 3. Camera branch's CUDA rasterizer -- needs an nvcc matching your installed
-#    torch's CUDA version EXACTLY, or the build fails. Check if it's already
-#    built/importable first (e.g. if you also have a Kestrel checkout, it's
-#    the same extension):
-python3 -c "import diff_surfel_rasterization" || \
-    pip install -e gs_sensor_core/third_party/diff-surfel-rasterization
+# 3. Camera branch: gsplat2d-rendering, which builds its own CUDA rasterizer
+#    (gsplat2d_rendering._raster._C). Needs an nvcc matching torch's CUDA
+#    version (CUDA_HOME pointing at it -- e.g. /usr/local/cuda-13.0 for a
+#    cu130 torch, not /usr/bin/nvcc 12.0) and --no-build-isolation so the build
+#    sees that torch. Set TORCH_CUDA_ARCH_LIST to your GPU (12.0 = Blackwell).
+#    Skip if it's already importable (a Kestrel checkout's editable install of
+#    the same library works too -- check which copy is active):
+python3 -c "from gsplat2d_rendering._raster import _C" || \
+    CUDA_HOME=/usr/local/cuda-13.0 TORCH_CUDA_ARCH_LIST="12.0" \
+    pip install --no-build-isolation -e gs_sensor_core/third_party/gsplat2d-rendering
 
 # 4. LiDAR branch's CUDA rasterizer -- a different kernel (panoramic, forked
 #    from GS-LiDAR), same nvcc/torch-CUDA-version-matching caveat as above,
 #    PLUS it needs an nvcc new enough for your actual GPU's compute
 #    capability (e.g. a Blackwell/sm_120 GPU needs CUDA 12.8+ -- this isn't
 #    just "matching torch," an older-but-matching nvcc can still fail here,
-#    see TODO.md). Unlike the camera branch's kernel, this one is NOT
+#    see TODO.md). Unlike the camera branch's rasterizer, this one is NOT
 #    `pip install`-able (its own setup.py packaging doesn't work -- confirmed
 #    by inspection) -- it JIT-compiles on first use instead
 #    (`gs_sensor_core/render/lidar/_kernel.py`), so there's no separate
@@ -91,11 +95,20 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 | `ply_path` | *(required)* | `.ply` file or training model directory |
 | `iterations` | `30000` | Used only when `ply_path` is a directory |
 | `sh_degree` | `-1` (auto-detect) | Force a specific SH degree instead of detecting from the PLY |
-| `compression_level` | `0` | `0`-`3`, see `gs_sensor_core/compression.py` |
+| `compression_level` | `0` | `0`-`3`, see `gsplat2d_rendering/compression.py` |
 | `target_sh_degree` | `1` | Only used at `compression_level=2` |
-| `opacity_threshold` | `0.0` (off) | Permanently drops splats at/under this activated opacity when the model loads. Kestrel's own default (`0.05`) removes ~67% of a real trained model's splats (median opacity across a whole model is typically well under 0.05) -- a real lever, not a marginal one. Off by default pending visual verification; see `prune_low_opacity` in `gs_sensor_core/compression.py` |
+| `opacity_threshold` | `0.0` (off) | Permanently drops splats at/under this activated opacity when the model loads. Kestrel's own default (`0.05`) removes ~67% of a real trained model's splats (median opacity across a whole model is typically well under 0.05) -- a real lever, not a marginal one. Off by default pending visual verification; see `prune_low_opacity` in `gsplat2d_rendering/compression.py` |
+| `surfel_lowpass` | `auto` | `auto`/`true`/`false`: render with the 2DGS screen-space low-pass. Must match how the model was trained (original 2DGS and spirula models before 2026-11-18: on; newer spirula: off). `auto` reads a `comment surfel_lowpass 0\|1` PLY header line, else on |
 
-**Culling / LOD** (see `gs_sensor_core/culling.py`, `lod.py`, `render/rasterizer.py`)
+**Rasterizer options** (gsplat2d-rendering's own, see its README "Rendering options"; all off by default)
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `exact_tiles` | `false` | Bin each splat only to the tiles its ellipse touches -- same image, fewer splat-tile pairs |
+| `max_sigma` | `0.0` (off) | Truncate splats at this many std devs instead of their exact `alpha_min` contour. Faster, slightly different image |
+| `near_crossing` | `false` | Draw the in-front part of discs crossing the near plane. Off culls them, as the old kernel did; each one costs a whole-image footprint |
+
+**Culling / LOD** (see `gsplat2d_rendering`'s `culling/`, `lod.py`, `render/rasterizer.py`)
 
 | Argument | Default | Meaning |
 |---|---|---|
@@ -131,17 +144,19 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 | `debug_view` | `false` | Opens a local OpenCV window showing exactly what this node rendered (RGB \| depth side by side), bypassing ROS transport/RViz/rqt entirely -- use to rule those out when diagnosing a smoothness problem |
 | `debug_view_max_depth_m` | `10.0` | Depth normalization range for `debug_view`'s colorized depth panel only -- doesn't affect published depth |
 
-The octree index is cached at `<ply_dir>/.gs_sensors/<ply_stem>.idx.npz`
+The octree index is cached at `<ply_dir>/.gsplat2d_rendering/<ply_stem>.idx.npz`
 (or `<ply_stem>_opacityN.idx.npz` when `opacity_threshold` is nonzero,
 since pruning changes *which* splats exist, not just how they're stored) --
 build it once with `build_index:=true`, then omit that flag on later runs.
 Changing `leaf_max`, `opacity_threshold`, or turning `octree_lod` on for
 the first time all need a fresh `build_index:=true` pass to regenerate it.
+Indexes cached under the older `.gs_sensors/` directory are not picked up;
+rebuild once.
 
 Camera profiles are plain YAML (`width`, `height`, `fx`, `fy`, `cx`, `cy`,
 `frame_id`, `update_rate`) -- adding a camera is a new file, no code change.
-`realsense_d435.yaml` uses real D435 `fx`/`fy` but a centered `cx`/`cy` (see
-`docs/coordinate_frames.md` for why).
+`realsense_d435.yaml` uses a real D435 unit's `fx`/`fy`/`cx`/`cy`; the
+rasterizer models the off-center principal point (see `docs/coordinate_frames.md`).
 
 ## Running the LiDAR debug node
 
@@ -191,7 +206,7 @@ in the LiDAR's own frame -- see `CLAUDE.md` for why no world-frame reprojection 
 | `culling_margin_deg` | `5.0` | Conservative buffer added to the vertical-FOV-band broad-phase test, degrees |
 | `octree_lod` | `false` | Merge distant/angularly-small octree leaves into precomputed proxies -- the lever that actually matches this sensor's bottleneck, see `gs_sensor_core/render/lidar/pipeline.py`'s `LidarRasterizer` docstring |
 | `lod_ray_pitch_cutoff` | `1.0` | A leaf uses its LOD proxy when its angular size (as seen from the sensor) is below this many ray-widths |
-| `build_index` | `false` | Build (and cache under `<checkpoint_dir>/.gs_sensors/`) the octree index if none exists yet -- one-time cost |
+| `build_index` | `false` | Build (and cache under `<checkpoint_dir>/.gsplat2d_rendering/`) the octree index if none exists yet -- one-time cost |
 | `leaf_max` | `5000` | Max points per octree leaf |
 | `pose_source` | `ground_truth` | `ground_truth` (Gazebo bridge `PoseStamped`) or `tf` |
 | `ground_truth_topic` | `pose` | Topic for the `ground_truth` pose source |
@@ -203,8 +218,7 @@ in the LiDAR's own frame -- see `CLAUDE.md` for why no world-frame reprojection 
 LiDAR profiles are plain YAML (`vfov`, `hfov`, `hw`, `frame_id`, `update_rate`, `scale_factor`,
 `beam_count`) -- `vfov`/`hfov`/`hw` come straight from the checkpoint's own training config
 (not free choices), `frame_id`/`update_rate`/`beam_count` are real-sensor-facing values that
-need your input, same category of gap the camera branch's `realsense_d435.yaml` had for
-`cx`/`cy`. `crosslab_vlp16.yaml`'s values for those three are best-effort defaults for a real
+need your input (not recoverable from a checkpoint). `crosslab_vlp16.yaml`'s values for those three are best-effort defaults for a real
 VLP-16 (10 Hz, 16 channels) -- confirm against your actual driver before trusting them downstream.
 
 ### Validating against real ground truth
@@ -235,9 +249,11 @@ The culling/LOD knobs above (`culling_narrow_phase`, `screen_size_culling`, `oct
 are all real, tested mechanisms, but none of them measured as a clear win on this project's
 own real test model -- see `TODO.md`'s "Rendering performance" section for the actual
 numbers and why. The two changes that *did* measure as clear, unconditional wins aren't
-flags at all: masking the model's raw tensors before activating them instead of after
-(`GaussianModel._activate`), and genuine (not round-tripped) float16 storage at
-`compression_level >= 1`.
+flags at all: gathering raw tensors by contiguous octree-leaf slices, and genuine (not
+round-tripped) float16 storage at `compression_level >= 1`. The gsplat2d-rendering update
+that replaced the Inria kernel with the library's own rasterizer reports 2.7-3.6x faster
+rasterization at 52-57 dB PSNR parity (see its `docs/rasterizer.md`); on this project's
+7.19M-splat test model a 640x480 D435 frame renders in ~10-12 ms.
 
 ## Testing without Gazebo: `test_package`
 

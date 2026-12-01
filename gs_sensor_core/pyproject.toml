@@ -14,24 +14,18 @@ dependencies = [
     "plyfile",
 ]
 
-# The camera-splat rendering core itself (PLY load, GaussianModel, SH eval,
-# octree culling/LOD, compression, the diff-surfel-rasterization wrapper) is
-# NOT reimplemented in this package -- it's vendored as the gsplat2d-rendering
+# The camera-splat rendering core itself (PLY load, GaussianModel, SH,
+# octree culling/LOD, compression, the CUDA surfel rasterizer) is NOT
+# reimplemented in this package -- it's vendored as the gsplat2d-rendering
 # git submodule at third_party/gsplat2d-rendering (github.com/mlisi1/
-# 2dgs-rendering), which itself vendors diff-surfel-rasterization (the CUDA
-# tile-sort/alpha-composite kernel) as its own nested submodule. `gs_sensor_
-# core` imports it directly (`gsplat2d_rendering.model.GaussianModel`,
-# `.culling`, `.compression`, `.io.ply`, etc.) rather than re-exporting it
-# under gs_sensor_core's own names -- only render/camera.py (Pose/
-# CameraProfile -> gsplat2d_rendering.camera.Camera) and render/pipeline.py
-# (adds the gs_scale metric-depth conversion) are real adapters over it, see
-# their docstrings. Build both, once, after
-# `git submodule update --init --recursive`:
-#   pip install -e gs_sensor_core/third_party/gsplat2d-rendering
-#   pip install -e gs_sensor_core/third_party/gsplat2d-rendering/third_party/diff-surfel-rasterization
-# (needs nvcc + a matching torch/CUDA install for the second one). The CUDA
-# kernel carries the Inria Gaussian-Splatting research license
-# (non-commercial use only) -- see that nested submodule's LICENSE.md.
+# 2dgs-rendering, Apache-2.0, its own rasterizer -- no Inria code).
+# `gs_sensor_core` imports it directly (`gsplat2d_rendering.model`,
+# `.culling`, `.compression`, `.io.ply`, etc.) rather than re-exporting it --
+# only render/pipeline.py (Pose/CameraProfile -> gsplat2d_rendering Camera,
+# plus the gs_scale metric-depth conversion) is a real adapter over it.
+# Build it once, after `git submodule update --init --recursive`, with an
+# nvcc matching torch's CUDA (CUDA_HOME) and TORCH_CUDA_ARCH_LIST set:
+#   pip install --no-build-isolation -e gs_sensor_core/third_party/gsplat2d-rendering
 #
 # The LiDAR branch (render/lidar/*, models/lidar_*, lidar_profiles/*) has no
 # equivalent in gsplat2d-rendering yet -- it still renders via the separate

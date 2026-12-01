@@ -4,7 +4,7 @@ This kernel (`gs_sensor_core/third_party/GS-LiDAR/diff-gaussian-rasterization-2d
 Python package name `diff_gaussian_rasterization`) is a fork of the Inria 3D-GS
 rasterizer with `vfov`/`hfov`/`scale_factor` baked into the CUDA forward pass
 itself for equirectangular (panoramic) ray generation -- a different kernel
-from `diff-surfel-rasterization` (the perspective 2D-GS kernel the camera
+from the camera branch's rasterizer (formerly `diff-surfel-rasterization`, now gsplat2d-rendering's own; the perspective 2D-GS kernel the camera
 branch vendors), not an alternate name for the same thing. See CLAUDE.md's
 "Rendering core is standalone" section for the license (same family as
 `diff-surfel-rasterization`: Inria/MPII non-commercial,

@@ -36,6 +36,20 @@ def generate_launch_description():
                                           "not a marginal cut. Off by default pending visual "
                                           "verification -- see gsplat2d_rendering.compression's "
                                           "prune_low_opacity"),
+        DeclareLaunchArgument("surfel_lowpass", default_value="auto",
+                              description="auto/true/false: render with the 2DGS screen-space "
+                                          "low-pass. Must match how the model was trained; 'auto' "
+                                          "reads the PLY's 'comment surfel_lowpass' header, else on"),
+        DeclareLaunchArgument("exact_tiles", default_value="false",
+                              description="Bin each splat only to the tiles its ellipse touches "
+                                          "(same image, fewer splat-tile pairs)"),
+        DeclareLaunchArgument("max_sigma", default_value="0.0",
+                              description="Truncate splats at this many std devs instead of their "
+                                          "exact alpha_min contour (0 = off). Faster, slightly "
+                                          "different image"),
+        DeclareLaunchArgument("near_crossing", default_value="false",
+                              description="Draw the in-front part of discs crossing the near plane "
+                                          "(off = cull them, as the old kernel did)"),
         DeclareLaunchArgument("culling_enabled", default_value="true",
                               description="Octree frustum culling (GPU-native)"),
         DeclareLaunchArgument("culling_narrow_phase", default_value="false",
@@ -55,9 +69,9 @@ def generate_launch_description():
         DeclareLaunchArgument("screen_size_culling", default_value="false",
                               description="Culls candidates whose projected screen footprint is "
                                           "below screen_size_min_pixels -- a coarse pinhole-"
-                                          "approximation proxy, not the CUDA kernel's exact "
+                                          "approximation proxy, not the rasterizer's exact "
                                           "footprint math (see visible_point_mask_screen_size_torch "
-                                          "in culling.py). Off by default; benchmark with "
+                                          "in gsplat2d_rendering/culling/frustum.py). Off by default; benchmark with "
                                           "debug:=true enable_profiling:=true (screen_size_cull "
                                           "stage) before enabling"),
         DeclareLaunchArgument("screen_size_min_pixels", default_value="1.0",
@@ -68,7 +82,7 @@ def generate_launch_description():
                                           "lod_leaf_pixel_threshold on screen render as one "
                                           "moment-matched merged proxy Gaussian instead of all "
                                           "their individual splats (see build_leaf_proxies in "
-                                          "culling.py). Needs build_index:=true the first time "
+                                          "gsplat2d_rendering/lod.py). Needs build_index:=true the first time "
                                           "(or after leaf_max/compression changes) to compute and "
                                           "cache the proxies -- a cached index built without this "
                                           "set degrades to 'LOD unavailable' with a printed notice, "
@@ -122,6 +136,10 @@ def generate_launch_description():
             "compression_level": ParameterValue(LaunchConfiguration("compression_level"), value_type=int),
             "target_sh_degree": ParameterValue(LaunchConfiguration("target_sh_degree"), value_type=int),
             "opacity_threshold": ParameterValue(LaunchConfiguration("opacity_threshold"), value_type=float),
+            "surfel_lowpass": LaunchConfiguration("surfel_lowpass"),
+            "exact_tiles": ParameterValue(LaunchConfiguration("exact_tiles"), value_type=bool),
+            "max_sigma": ParameterValue(LaunchConfiguration("max_sigma"), value_type=float),
+            "near_crossing": ParameterValue(LaunchConfiguration("near_crossing"), value_type=bool),
             "culling_enabled": ParameterValue(LaunchConfiguration("culling_enabled"), value_type=bool),
             "culling_narrow_phase": ParameterValue(LaunchConfiguration("culling_narrow_phase"), value_type=bool),
             "culling_margin": ParameterValue(LaunchConfiguration("culling_margin"), value_type=float),

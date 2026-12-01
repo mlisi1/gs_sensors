@@ -41,6 +41,14 @@ class CameraDebugNode(Node):
         self.declare_parameter("compression_level", 0)
         self.declare_parameter("target_sh_degree", 1)
         self.declare_parameter("opacity_threshold", 0.0)
+        # "auto" = the PLY's `comment surfel_lowpass` header, else on; see
+        # gsplat2d_rendering.io.ply.load_gaussian_model.
+        self.declare_parameter("surfel_lowpass", "auto")
+
+        # Rasterizer options (gsplat2d-rendering README "Rendering options")
+        self.declare_parameter("exact_tiles", False)
+        self.declare_parameter("max_sigma", 0.0)
+        self.declare_parameter("near_crossing", False)
 
         # Culling / LOD (see gsplat2d_rendering's culling/, lod.py, render/rasterizer.py)
         self.declare_parameter("culling_enabled", True)
@@ -85,6 +93,9 @@ class CameraDebugNode(Node):
             else GSFrameTransform.identity()
         )
 
+        lowpass = str(self.get_parameter("surfel_lowpass").value).lower()
+        if lowpass not in ("auto", "true", "false"):
+            raise RuntimeError(f"surfel_lowpass must be auto/true/false, got {lowpass!r}")
         self.get_logger().info(f"Loading Gaussian-splat model from {ply_path} ...")
         model = load_gaussian_model(
             ply_path,
@@ -92,6 +103,7 @@ class CameraDebugNode(Node):
             compression_level=self.get_parameter("compression_level").value,
             target_sh_degree=self.get_parameter("target_sh_degree").value,
             opacity_threshold=float(self.get_parameter("opacity_threshold").value),
+            surfel_lowpass=None if lowpass == "auto" else lowpass == "true",
         )
 
         culling_enabled = bool(self.get_parameter("culling_enabled").value)
@@ -113,8 +125,8 @@ class CameraDebugNode(Node):
                 features_dc=model.features_dc.detach().cpu().numpy() if octree_lod else None,
                 opacity_threshold=float(self.get_parameter("opacity_threshold").value),
             )
-            # Required precondition for GaussianRasterizerWrapper's
-            # contiguous-slice gather (see its class docstring): without
+            # Required precondition for SplatRenderer's contiguous-slice
+            # gather (gsplat2d_rendering/render/rasterizer.py): without
             # this, leaf j's points wouldn't actually be at
             # model.xyz[node_offsets[j]:node_offsets[j+1]], and gather
             # would silently pull the wrong splats, not just be slow.
@@ -150,6 +162,9 @@ class CameraDebugNode(Node):
             screen_size_min_pixels=float(self.get_parameter("screen_size_min_pixels").value),
             octree_lod=octree_lod,
             lod_leaf_pixel_threshold=float(self.get_parameter("lod_leaf_pixel_threshold").value),
+            exact_tiles=bool(self.get_parameter("exact_tiles").value),
+            max_sigma=float(self.get_parameter("max_sigma").value),
+            near_crossing=bool(self.get_parameter("near_crossing").value),
         )
 
         # A dedicated group, distinct from the timer's default one, so a

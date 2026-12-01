@@ -52,7 +52,7 @@ class LidarRasterizer:
     permuted into that octree's leaf-contiguous order via
     `model.reorder_(octree.flat_indices)` -- caller's job (see
     lidar_debug_node.py), same contract as the camera branch's
-    `GaussianRasterizerWrapper`.
+    `SplatRenderer`.
 
     `octree_lod`/`lod_ray_pitch_cutoff`: level-of-detail, not visibility
     culling -- a LiDAR pose's two panoramic passes already cover the full

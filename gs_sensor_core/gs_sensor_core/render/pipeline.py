@@ -34,11 +34,12 @@ def _build_camera(pose_gs: Pose, profile: CameraProfile, device: str) -> Camera:
     """`pose_gs` must already be in GS-training space and the optical-frame
     axis convention (x-right, y-down, z-forward) -- see frames.py. See
     gsplat2d_rendering.camera's module docstring for the exact matrix/axis
-    convention this builds against, and camera_profiles/schema.py's
-    docstring for why cx/cy aren't modeled here (the upstream CUDA
-    rasterizer's projection matrix has no principal-point term)."""
+    convention this builds against. The profile's cx/cy are passed through:
+    the library's rasterizer and its culling frustum both model the
+    principal point (pixel (i, j) centred at (i + 0.5, j + 0.5))."""
     r_c2w = quat_to_rotmat(pose_gs.orientation)
-    intrinsics = Intrinsics(width=profile.width, height=profile.height, fx=profile.fx, fy=profile.fy)
+    intrinsics = Intrinsics(width=profile.width, height=profile.height, fx=profile.fx, fy=profile.fy,
+                            cx=profile.cx, cy=profile.cy)
     return Camera.from_c2w(r_c2w, pose_gs.position, intrinsics, device=device)
 
 
@@ -51,7 +52,12 @@ class CameraRasterizer:
                  octree: Octree | None = None, culling_enabled: bool = True,
                  culling_narrow_phase: bool = False, culling_margin: float = 0.0,
                  screen_size_culling: bool = False, screen_size_min_pixels: float = 1.0,
-                 octree_lod: bool = False, lod_leaf_pixel_threshold: float = 16.0):
+                 octree_lod: bool = False, lod_leaf_pixel_threshold: float = 16.0,
+                 exact_tiles: bool = False, max_sigma: float = 0.0, near_crossing: bool = False):
+        """exact_tiles/max_sigma/near_crossing are the library rasterizer's
+        own options, passed straight through (see gsplat2d-rendering's
+        README "Rendering options"). All off by default, matching the
+        library."""
         self.profile = profile
         self.gs_scale = gs_scale
         self.publish_depth = publish_depth
@@ -61,7 +67,8 @@ class CameraRasterizer:
             culling_narrow_phase=culling_narrow_phase,
             culling_margin=culling_margin, screen_size_culling=screen_size_culling,
             screen_size_min_pixels=screen_size_min_pixels, octree_lod=octree_lod,
-            lod_leaf_pixel_threshold=lod_leaf_pixel_threshold)
+            lod_leaf_pixel_threshold=lod_leaf_pixel_threshold,
+            exact_tiles=exact_tiles, max_sigma=max_sigma, near_crossing=near_crossing)
 
     def render(self, pose_gs: Pose, profile: bool = False) -> RenderResult:
         """`pose_gs` must already be in GS-training space (see frames.py) and
