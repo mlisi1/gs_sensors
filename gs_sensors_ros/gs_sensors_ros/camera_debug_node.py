@@ -49,14 +49,12 @@ class CameraDebugNode(Node):
         self.declare_parameter("max_sigma", 0.0)
         self.declare_parameter("near_crossing", False)
 
-        # Culling / LOD (see gsplat2d_rendering's culling/, lod.py, render/rasterizer.py)
+        # Culling (see gsplat2d_rendering's culling/, render/rasterizer.py)
         self.declare_parameter("culling_enabled", True)
         self.declare_parameter("culling_narrow_phase", False)
         self.declare_parameter("culling_margin", 0.0)
         self.declare_parameter("screen_size_culling", False)
         self.declare_parameter("screen_size_min_pixels", 1.0)
-        self.declare_parameter("octree_lod", False)
-        self.declare_parameter("lod_leaf_pixel_threshold", 16.0)
         self.declare_parameter("build_index", False)
         self.declare_parameter("leaf_max", 5000)
 
@@ -106,22 +104,13 @@ class CameraDebugNode(Node):
         )
 
         culling_enabled = bool(self.get_parameter("culling_enabled").value)
-        octree_lod = bool(self.get_parameter("octree_lod").value)
         octree = None
         if culling_enabled:
-            # LOD proxies need opacity/scale/rotation/features_dc too, not
-            # just xyz -- only pulled from the model (extra GPU->CPU copies)
-            # when octree_lod is actually requested.
             octree = load_or_build_octree(
                 ply_path,
                 model.get_xyz.detach().cpu().numpy(),
                 leaf_max=self.get_parameter("leaf_max").value,
                 build_index=bool(self.get_parameter("build_index").value),
-                compute_lod=octree_lod,
-                opacity=model.get_opacity.detach().cpu().numpy() if octree_lod else None,
-                scale=model.get_scaling.detach().cpu().numpy() if octree_lod else None,
-                rotation=model.get_rotation.detach().cpu().numpy() if octree_lod else None,
-                features_dc=model.features_dc.detach().cpu().numpy() if octree_lod else None,
                 opacity_threshold=float(self.get_parameter("opacity_threshold").value),
             )
             # Required precondition for SplatRenderer's contiguous-slice
@@ -159,8 +148,6 @@ class CameraDebugNode(Node):
             culling_margin=float(self.get_parameter("culling_margin").value),
             screen_size_culling=bool(self.get_parameter("screen_size_culling").value),
             screen_size_min_pixels=float(self.get_parameter("screen_size_min_pixels").value),
-            octree_lod=octree_lod,
-            lod_leaf_pixel_threshold=float(self.get_parameter("lod_leaf_pixel_threshold").value),
             max_sigma=float(self.get_parameter("max_sigma").value),
             near_crossing=bool(self.get_parameter("near_crossing").value),
         )

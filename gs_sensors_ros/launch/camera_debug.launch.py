@@ -74,19 +74,6 @@ def generate_launch_description():
         DeclareLaunchArgument("screen_size_min_pixels", default_value="1.0",
                               description="Projected-radius threshold in pixels below which a "
                                           "splat is culled when screen_size_culling:=true"),
-        DeclareLaunchArgument("octree_lod", default_value="false",
-                              description="Two-level LOD: visible octree leaves smaller than "
-                                          "lod_leaf_pixel_threshold on screen render as one "
-                                          "moment-matched merged proxy Gaussian instead of all "
-                                          "their individual splats (see build_leaf_proxies in "
-                                          "gsplat2d_rendering/lod.py). Needs build_index:=true the first time "
-                                          "(or after leaf_max/compression changes) to compute and "
-                                          "cache the proxies -- a cached index built without this "
-                                          "set degrades to 'LOD unavailable' with a printed notice, "
-                                          "not an error. Off by default, unbenchmarked on real data yet"),
-        DeclareLaunchArgument("lod_leaf_pixel_threshold", default_value="16.0",
-                              description="Projected-radius threshold in pixels below which a "
-                                          "whole leaf collapses to its proxy when octree_lod:=true"),
         DeclareLaunchArgument("build_index", default_value="false",
                               description="Build the octree index if no cached one exists yet"),
         DeclareLaunchArgument("leaf_max", default_value="5000",
@@ -141,8 +128,6 @@ def generate_launch_description():
             "culling_margin": ParameterValue(LaunchConfiguration("culling_margin"), value_type=float),
             "screen_size_culling": ParameterValue(LaunchConfiguration("screen_size_culling"), value_type=bool),
             "screen_size_min_pixels": ParameterValue(LaunchConfiguration("screen_size_min_pixels"), value_type=float),
-            "octree_lod": ParameterValue(LaunchConfiguration("octree_lod"), value_type=bool),
-            "lod_leaf_pixel_threshold": ParameterValue(LaunchConfiguration("lod_leaf_pixel_threshold"), value_type=float),
             "build_index": ParameterValue(LaunchConfiguration("build_index"), value_type=bool),
             "leaf_max": ParameterValue(LaunchConfiguration("leaf_max"), value_type=int),
             "publish_depth": ParameterValue(LaunchConfiguration("publish_depth"), value_type=bool),

@@ -107,19 +107,17 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 | `max_sigma` | `0.0` (off) | Truncate splats at this many std devs instead of their exact `alpha_min` contour. Faster, slightly different image |
 | `near_crossing` | `false` | Draw the in-front part of discs crossing the near plane. Off culls them, as the old kernel did; each one costs a whole-image footprint |
 
-**Culling / LOD** (see `gsplat2d_rendering`'s `culling/`, `lod.py`, `render/rasterizer.py`)
+**Culling** (see `gsplat2d_rendering`'s `culling/`, `render/rasterizer.py`)
 
 | Argument | Default | Meaning |
 |---|---|---|
 | `culling_enabled` | `true` | Octree frustum culling (GPU-native) |
 | `build_index` | `false` | Build (and cache) the octree index if none exists yet next to the PLY |
-| `leaf_max` | `5000` | Max splats per octree leaf |
+| `leaf_max` | `5000` | Max splats per octree leaf. Barely matters on the library's benchmarks (1000-2000 is 1-2% faster on a 7M scene, 50000 up to 6% slower) |
 | `culling_narrow_phase` | `false` | **Deprecated by the library** (warns once if on): per-splat frustum refinement on top of the leaf test. Correct, but costs 1-6 ms per frame on real models without saving rasterizer work |
 | `culling_margin` | `0.0` | Slack for `culling_narrow_phase`'s test, since it checks splat centers, not rendered footprint -- raise if splats visibly pop at frame edges |
 | `screen_size_culling` | `false` | **Deprecated by the library** (warns once if on): culls splats whose projected footprint is below `screen_size_min_pixels`. The kernel already rejects tiny splats cheaply, so this only adds time |
 | `screen_size_min_pixels` | `1.0` | Projected-radius threshold in pixels for `screen_size_culling` |
-| `octree_lod` | `false` | Two-level LOD: distant/small octree leaves render as one merged proxy splat instead of all their individual ones. Needs `build_index:=true` once to compute proxies (slower than a normal index build). Measured close to a wash (or a net loss, at aggressive thresholds) on the real test model at typical viewing distances -- see `TODO.md` before enabling |
-| `lod_leaf_pixel_threshold` | `16.0` | Projected-radius threshold in pixels below which a whole leaf collapses to its proxy when `octree_lod:=true` |
 
 **Camera / pose**
 
@@ -144,11 +142,11 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 | `debug_view_max_depth_m` | `10.0` | Depth normalization range for `debug_view`'s colorized depth panel only -- doesn't affect published depth |
 
 The octree index is cached at `<ply_dir>/.gsplat2d_rendering/<ply_stem>.idx.npz`
-(or `<ply_stem>_opacityN.idx.npz` when `opacity_threshold` is nonzero,
-since pruning changes *which* splats exist, not just how they're stored) --
-build it once with `build_index:=true`, then omit that flag on later runs.
-Changing `leaf_max`, `opacity_threshold`, or turning `octree_lod` on for
-the first time all need a fresh `build_index:=true` pass to regenerate it.
+(plus `_opacityN` when `opacity_threshold` is nonzero, and `_leaf{N}_depth{D}`
+for a non-default `leaf_max`) -- build it once with `build_index:=true`, then
+omit that flag on later runs. A new `leaf_max` or `opacity_threshold` value
+gets its own file, so it needs one `build_index:=true` run. (Before library
+`773ae3a`, the cache ignored `leaf_max`, so changing it silently did nothing.)
 Indexes cached under the older `.gs_sensors/` directory are not picked up;
 rebuild once.
 
@@ -248,7 +246,7 @@ toolchain note in Setup and `TODO.md`.
   independent of RViz/rqt/ROS transport. If that window is smooth while RViz isn't, the
   problem is downstream of this node, not in it.
 
-The culling/LOD knobs above (`culling_narrow_phase`, `screen_size_culling`, `octree_lod`)
+The culling knobs above (`culling_narrow_phase`, `screen_size_culling`)
 are all real, tested mechanisms, but none of them measured as a clear win on this project's
 own real test model -- see `TODO.md`'s "Rendering performance" section for the actual
 numbers and why. The two changes that *did* measure as clear, unconditional wins aren't
@@ -256,7 +254,7 @@ flags at all: gathering raw tensors by contiguous octree-leaf slices, and genuin
 round-tripped) float16 storage at `compression_level >= 1`. The gsplat2d-rendering update
 that replaced the Inria kernel with the library's own rasterizer reports 2.7-3.6x faster
 rasterization at 52-57 dB PSNR parity (see its `docs/rasterizer.md`), and its later
-performance passes (through `19fe92d`) roughly halved that again. On this project's 7.19M-splat
+performance passes (through `b9e3cdf`) roughly halved that again. On this project's 7.19M-splat
 test model a 640x480 D435 frame renders in a few ms, full or culled. Culled renders now match
 full ones: earlier versions dropped large splats centred just outside the view. At the one
 pose measured, culling no longer beats rendering everything (see `TODO.md`).

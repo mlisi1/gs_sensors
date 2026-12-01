@@ -2,7 +2,7 @@
 image-processing decisions (JPEG quality, distortion, etc.) -- see CLAUDE.md
 "Rendering core". Thin adapter over gsplat2d_rendering.render.pipeline.Renderer
 (vendored at gs_sensor_core/third_party/gsplat2d-rendering) -- the actual
-rasterization/culling/LOD implementation lives there now, this class only
+rasterization/culling implementation lives there now, this class only
 translates Pose/CameraProfile into a gsplat2d_rendering Camera (_build_camera
 below) and converts the library's model-space-units depth into this
 project's metric meters via `gs_scale` (see frames.py's GSFrameTransform).
@@ -52,7 +52,6 @@ class CameraRasterizer:
                  octree: Octree | None = None, culling_enabled: bool = True,
                  culling_narrow_phase: bool = False, culling_margin: float = 0.0,
                  screen_size_culling: bool = False, screen_size_min_pixels: float = 1.0,
-                 octree_lod: bool = False, lod_leaf_pixel_threshold: float = 16.0,
                  max_sigma: float = 0.0, near_crossing: bool = False):
         """max_sigma/near_crossing are the library rasterizer's
         own options, passed straight through (see gsplat2d-rendering's
@@ -66,8 +65,7 @@ class CameraRasterizer:
             model, device=device, with_depth=publish_depth, octree=octree, culling_enabled=culling_enabled,
             culling_narrow_phase=culling_narrow_phase,
             culling_margin=culling_margin, screen_size_culling=screen_size_culling,
-            screen_size_min_pixels=screen_size_min_pixels, octree_lod=octree_lod,
-            lod_leaf_pixel_threshold=lod_leaf_pixel_threshold,
+            screen_size_min_pixels=screen_size_min_pixels,
             max_sigma=max_sigma, near_crossing=near_crossing)
 
     def render(self, pose_gs: Pose, profile: bool = False) -> RenderResult:
