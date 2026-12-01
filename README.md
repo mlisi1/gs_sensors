@@ -15,7 +15,7 @@ limitations.
 - `scripts/validate_lidar.py` -- LiDAR branch vs. real ground truth.
 - `test_env/test_package/` -- Gazebo-free ROS 2 test harness (see "Testing without Gazebo" below).
 - `test_env/docker/` -- CUDA 12.8+ container for the LiDAR kernel (see "LiDAR CUDA kernel: Docker" below).
-- `gs_sensors_gz/` -- phase 2 (Gazebo plugin), not started yet.
+- Phase 2 (Gazebo plugin) is not started; `gs_sensors_gz/` will be created when it is.
 
 ## Setup
 
@@ -159,6 +159,10 @@ Camera profiles are plain YAML (`width`, `height`, `fx`, `fy`, `cx`, `cy`,
 rasterizer models the off-center principal point (see `docs/coordinate_frames.md`).
 
 ## Running the LiDAR debug node
+
+> **Outdated.** The LiDAR branch is parked pending research and still uses
+> the GS-LiDAR fork's kernel. The instructions below reflect its 2026-07
+> state.
 
 ```bash
 ros2 launch gs_sensors_ros lidar_debug.launch.py \
