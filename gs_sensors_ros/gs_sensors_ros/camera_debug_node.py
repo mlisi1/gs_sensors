@@ -26,7 +26,8 @@ from gs_sensor_core.render import CameraRasterizer, LensDistortion, SensorNoise
 
 from gs_sensors_ros import debug_view
 from gs_sensors_ros.pose_source import make_pose_source
-from gs_sensors_ros.ros_conversions import depth_to_image_msg, profile_to_camera_info, rgb_to_image_msg
+from gs_sensors_ros.ros_conversions import (
+    DEPTH_ENCODINGS, depth_to_image_msg, profile_to_camera_info, rgb_to_image_msg)
 
 
 class CameraDebugNode(Node):
@@ -65,6 +66,8 @@ class CameraDebugNode(Node):
         self.declare_parameter("world_frame", "world")
         self.declare_parameter("camera_frame", "")
         self.declare_parameter("publish_depth", True)
+        # "32FC1" float meters, or "16UC1" integer mm like the RealSense driver.
+        self.declare_parameter("depth_encoding", "32FC1")
         # Apply the profile's depth_noise / rgb_noise sections (if any);
         # noise_seed < 0 = a fresh random stream each run.
         self.declare_parameter("sensor_noise", True)
@@ -141,6 +144,9 @@ class CameraDebugNode(Node):
         self._debug_view_max_depth_m = float(self.get_parameter("debug_view_max_depth_m").value)
 
         publish_depth = bool(self.get_parameter("publish_depth").value)
+        self._depth_encoding = str(self.get_parameter("depth_encoding").value)
+        if self._depth_encoding not in DEPTH_ENCODINGS:
+            raise RuntimeError(f"depth_encoding must be one of {DEPTH_ENCODINGS}, got {self._depth_encoding!r}")
         # Distortion is a warp after a pinhole render of a canvas covering
         # every ray the distorted camera sees (gs_sensor_core/render/distortion.py).
         self.lens = LensDistortion(self.profile)
@@ -263,7 +269,7 @@ class CameraDebugNode(Node):
         self._image_pub.publish(rgb_to_image_msg(rgb, header))
         self._info_pub.publish(profile_to_camera_info(self.profile, header))
         if self._depth_pub is not None and depth is not None:
-            self._depth_pub.publish(depth_to_image_msg(depth, header))
+            self._depth_pub.publish(depth_to_image_msg(depth, header, self._depth_encoding))
 
 
 def main(args=None):

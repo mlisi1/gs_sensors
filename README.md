@@ -84,7 +84,7 @@ multi-camera rig, include this launch file multiple times with different
 `camera_name` (becomes the node's ROS namespace).
 
 Publishes, under the node's namespace: `image_raw` (`rgb8`), `camera_info`,
-and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
+and `depth/image_raw` (`32FC1` metric meters, or `16UC1` millimetres with `depth_encoding:=16UC1`; if `publish_depth:=true`).
 
 ### Launch arguments
 
@@ -106,6 +106,7 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 |---|---|---|
 | `max_sigma` | `0.0` (off) | Truncate splats at this many std devs instead of their exact `alpha_min` contour. Faster, slightly different image |
 | `supersample` | `2` | Render k×k sub-samples per pixel and box-average RGB: removes shimmer from sub-pixel splats (~+2 ms at 640×480). Depth is the nearest sub-sample that hit, never a mean. `1` = off |
+| `depth_encoding` | `32FC1` | Depth image format: `32FC1` float meters, or `16UC1` integer millimetres like the RealSense driver (0 = no measurement either way) |
 | `sensor_noise` | `true` | Apply the camera profile's `depth_noise` / `rgb_noise` sections (see "Camera profiles"). `false` = noise-free images |
 | `noise_seed` | `-1` | Noise random seed; `-1` = different every run, an int makes runs repeatable |
 | `near_crossing` | `false` | Draw the in-front part of discs crossing the near plane. Off culls them, as the old kernel did; each one costs a whole-image footprint |

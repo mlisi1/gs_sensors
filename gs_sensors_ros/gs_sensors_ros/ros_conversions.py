@@ -45,14 +45,28 @@ def rgb_to_image_msg(rgb: np.ndarray, header: Header) -> Image:
     return msg
 
 
-def depth_to_image_msg(depth: np.ndarray, header: Header) -> Image:
+DEPTH_ENCODINGS = ("32FC1", "16UC1")
+
+
+def depth_to_image_msg(depth: np.ndarray, header: Header, encoding: str = "32FC1") -> Image:
+    """`depth` in meters, 0 = no measurement. "32FC1": float meters.
+    "16UC1": integer millimetres, what the RealSense ROS driver publishes;
+    0 stays 0, and depth beyond 65.535 m (not representable) becomes 0."""
     msg = Image()
     msg.header = header
     msg.height, msg.width = depth.shape[:2]
-    msg.encoding = "32FC1"
+    msg.encoding = encoding
     msg.is_bigendian = 0
-    msg.step = msg.width * 4
-    msg.data = np.ascontiguousarray(depth, dtype=np.float32).tobytes()
+    if encoding == "16UC1":
+        mm = np.rint(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0) * 1000.0)
+        mm[(mm < 0) | (mm > 65535)] = 0
+        msg.step = msg.width * 2
+        msg.data = np.ascontiguousarray(mm, dtype=np.uint16).tobytes()
+    elif encoding == "32FC1":
+        msg.step = msg.width * 4
+        msg.data = np.ascontiguousarray(depth, dtype=np.float32).tobytes()
+    else:
+        raise ValueError(f"depth encoding must be one of {DEPTH_ENCODINGS}, got {encoding!r}")
     return msg
 
 
