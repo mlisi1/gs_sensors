@@ -1,3 +1,3 @@
-from gs_sensor_core.camera_profiles.schema import CameraProfile
+from gs_sensor_core.camera_profiles.schema import CameraProfile, DepthNoise, RgbNoise
 
-__all__ = ["CameraProfile"]
+__all__ = ["CameraProfile", "DepthNoise", "RgbNoise"]

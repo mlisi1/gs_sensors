@@ -8,6 +8,9 @@ coefficients are those a calibration (e.g. `camera_calibration`) reports.
 `CameraInfo.distortion_model`; all-zero `plumb_bob` (the default when the
 keys are omitted) is an ideal pinhole.
 
+Optional `depth_noise` / `rgb_noise` sections describe the sensor's noise
+(see render/noise.py); omitted means a noise-free image.
+
 Profiles are data (YAML), never Python -- see config/camera_profiles/*.yaml.
 Adding a camera should never require a code change.
 """
@@ -29,6 +32,27 @@ DISTORTION_MODELS = {
 
 
 @dataclass(frozen=True)
+class DepthNoise:
+    """Active-stereo depth noise. Noise is added in disparity
+    (`focal_px * baseline_m / z`), so its depth RMS grows as
+    z^2 * subpixel_rms / (focal_px * baseline_m), Intel's D400 model."""
+    baseline_m: float           # stereo baseline
+    focal_px: float             # stereo imagers' focal length, in their own pixels
+    subpixel_rms: float         # disparity noise RMS, stereo-imager pixels
+    min_depth_m: float = 0.0    # closer than this -> invalid (0)
+    max_depth_m: float = 0.0    # farther than this -> invalid (0); 0 = no limit
+    occlusion: bool = True      # invalidate pixels the second imager can't see
+
+
+@dataclass(frozen=True)
+class RgbNoise:
+    """Shot + read noise in linear intensity (0..1): variance =
+    shot * I + read^2."""
+    shot: float = 0.0
+    read: float = 0.0
+
+
+@dataclass(frozen=True)
 class CameraProfile:
     width: int
     height: int
@@ -40,6 +64,8 @@ class CameraProfile:
     update_rate: float
     distortion_model: str = "plumb_bob"
     distortion_coeffs: tuple[float, ...] = (0.0, 0.0, 0.0, 0.0, 0.0)
+    depth_noise: DepthNoise | None = None
+    rgb_noise: RgbNoise | None = None
 
     def __post_init__(self):
         n = DISTORTION_MODELS.get(self.distortion_model)
@@ -78,4 +104,6 @@ class CameraProfile:
             update_rate=float(data["update_rate"]),
             distortion_model=model,
             distortion_coeffs=tuple(float(c) for c in coeffs),
+            depth_noise=DepthNoise(**data["depth_noise"]) if data.get("depth_noise") else None,
+            rgb_noise=RgbNoise(**data["rgb_noise"]) if data.get("rgb_noise") else None,
         )

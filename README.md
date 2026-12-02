@@ -106,6 +106,8 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 |---|---|---|
 | `max_sigma` | `0.0` (off) | Truncate splats at this many std devs instead of their exact `alpha_min` contour. Faster, slightly different image |
 | `supersample` | `2` | Render k×k sub-samples per pixel and box-average RGB: removes shimmer from sub-pixel splats (~+2 ms at 640×480). Depth is the nearest sub-sample that hit, never a mean. `1` = off |
+| `sensor_noise` | `true` | Apply the camera profile's `depth_noise` / `rgb_noise` sections (see "Camera profiles"). `false` = noise-free images |
+| `noise_seed` | `-1` | Noise random seed; `-1` = different every run, an int makes runs repeatable |
 | `near_crossing` | `false` | Draw the in-front part of discs crossing the near plane. Off culls them, as the old kernel did; each one costs a whole-image footprint |
 
 **Culling** (see `gsplat2d_rendering`'s `culling/`, `render/rasterizer.py`)
@@ -170,6 +172,28 @@ distortion_coeffs: [0.06, -0.015, 0.003, -0.0004]
 
 A 640x480 fisheye with `fx = 320` renders a 1243x929 canvas: about 14 ms
 per frame on the test model at `supersample:=2`, plus ~1 ms for the warp.
+
+Sensor noise (`gs_sensor_core/render/noise.py`) is applied after the warp,
+from two optional profile sections:
+
+```yaml
+depth_noise:          # active stereo, e.g. RealSense D400
+  baseline_m: 0.050   # stereo baseline
+  focal_px: 446.8     # stereo imagers' focal length, in their own pixels
+  subpixel_rms: 0.08  # disparity noise; depth RMS = z^2 * this / (focal_px * baseline_m)
+  min_depth_m: 0.28   # nearer/farther measurements become 0 (invalid)
+  max_depth_m: 10.0
+  occlusion: true     # 0 where the second imager can't see (shadow left of near objects)
+rgb_noise:            # shot + read noise in linear light: variance = shot * I + read^2
+  shot: 0.0004
+  read: 0.002
+```
+
+`realsense_d435.yaml` ships `depth_noise` with Intel's documented D435
+values (not measured on that unit), so its depth is noisy by default:
+~3.6 mm RMS at 1 m, ~14 mm at 2 m, ~9 cm at 5 m. It has no `rgb_noise`,
+since no measured values exist for its colour sensor. Cost at 640x480:
+~2.7 ms per frame for depth noise, ~0.3 ms for RGB noise.
 
 ## Running the LiDAR debug node
 

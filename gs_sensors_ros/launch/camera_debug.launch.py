@@ -50,6 +50,11 @@ def generate_launch_description():
         DeclareLaunchArgument("supersample", default_value="2",
                               description="Render k x k sub-samples per pixel and box-average RGB "
                                           "(anti-shimmer; 1 = off). Depth = nearest sub-sample hit"),
+        DeclareLaunchArgument("sensor_noise", default_value="true",
+                              description="Apply the camera profile's depth_noise / rgb_noise "
+                                          "sections (false = noise-free images)"),
+        DeclareLaunchArgument("noise_seed", default_value="-1",
+                              description="Noise random seed; -1 = different every run"),
         DeclareLaunchArgument("culling_enabled", default_value="true",
                               description="Octree frustum culling (GPU-native)"),
         DeclareLaunchArgument("build_index", default_value="false",
@@ -102,6 +107,8 @@ def generate_launch_description():
             "max_sigma": ParameterValue(LaunchConfiguration("max_sigma"), value_type=float),
             "near_crossing": ParameterValue(LaunchConfiguration("near_crossing"), value_type=bool),
             "supersample": ParameterValue(LaunchConfiguration("supersample"), value_type=int),
+            "sensor_noise": ParameterValue(LaunchConfiguration("sensor_noise"), value_type=bool),
+            "noise_seed": ParameterValue(LaunchConfiguration("noise_seed"), value_type=int),
             "culling_enabled": ParameterValue(LaunchConfiguration("culling_enabled"), value_type=bool),
             "build_index": ParameterValue(LaunchConfiguration("build_index"), value_type=bool),
             "leaf_max": ParameterValue(LaunchConfiguration("leaf_max"), value_type=int),

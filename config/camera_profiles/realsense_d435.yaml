@@ -24,3 +24,21 @@ cx: 313.39
 cy: 251.59
 frame_id: camera_color_optical_frame
 update_rate: 30.0
+
+# Stereo depth noise (gs_sensor_core/render/noise.py), from Intel's
+# documentation, not measured on this unit:
+# - baseline 50 mm (Intel's D4xx tuning guide models the D435 with it);
+# - subpixel_rms 0.08 px, the typical value Intel quotes (0.05-0.1 on
+#   textured surfaces);
+# - focal_px: the stereo imagers at 848x480 with an 87 deg depth HFOV,
+#   424 / tan(43.5 deg) = 446.8 px;
+# - min depth 0.28 m at full resolution (Intel D435 certificate), max 10 m.
+# Depth RMS is then z^2 * 0.08 / (446.8 * 0.05): ~3.6 mm at 1 m, ~14 mm at
+# 2 m, ~9 cm at 5 m. Disable with the node's sensor_noise:=false.
+depth_noise:
+  baseline_m: 0.050
+  focal_px: 446.8
+  subpixel_rms: 0.08
+  min_depth_m: 0.28
+  max_depth_m: 10.0
+  occlusion: true

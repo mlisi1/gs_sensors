@@ -22,7 +22,7 @@ from gsplat2d_rendering import load_gaussian_model, load_or_build_octree, resolv
 
 from gs_sensor_core.camera_profiles.schema import CameraProfile
 from gs_sensor_core.frames import GSFrameTransform, load_gs_frame_transform
-from gs_sensor_core.render import CameraRasterizer, LensDistortion
+from gs_sensor_core.render import CameraRasterizer, LensDistortion, SensorNoise
 
 from gs_sensors_ros import debug_view
 from gs_sensors_ros.pose_source import make_pose_source
@@ -65,6 +65,10 @@ class CameraDebugNode(Node):
         self.declare_parameter("world_frame", "world")
         self.declare_parameter("camera_frame", "")
         self.declare_parameter("publish_depth", True)
+        # Apply the profile's depth_noise / rgb_noise sections (if any);
+        # noise_seed < 0 = a fresh random stream each run.
+        self.declare_parameter("sensor_noise", True)
+        self.declare_parameter("noise_seed", -1)
 
         # Debug / diagnostics
         self.declare_parameter("debug", False)
@@ -145,6 +149,9 @@ class CameraDebugNode(Node):
             self.get_logger().info(
                 f"{self.profile.distortion_model} lens: rendering a {rp.width}x{rp.height} pinhole "
                 f"canvas (scale {self.lens.canvas_scale:.2f}) and warping it")
+        seed = int(self.get_parameter("noise_seed").value)
+        self.noise = SensorNoise(self.profile, seed=None if seed < 0 else seed)
+        self._apply_noise = bool(self.get_parameter("sensor_noise").value) and self.noise.enabled
         self.rasterizer = CameraRasterizer(
             model, self.lens.render_profile,
             gs_scale=self.gs_transform.scale,
@@ -210,6 +217,8 @@ class CameraDebugNode(Node):
         t0 = time.perf_counter()
         result = self.rasterizer.render(pose_gs, profile=self._enable_profiling)
         rgb, depth = self.lens.apply(result.rgb, result.depth)
+        if self._apply_noise:
+            rgb, depth = self.noise.apply(rgb, depth)
         elapsed_s = time.perf_counter() - t0
 
         if self._debug:
