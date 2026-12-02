@@ -39,7 +39,10 @@ def _build_camera(pose_gs: Pose, profile: CameraProfile, device: str) -> Camera:
     (i + 0.5, j + 0.5), while the profile (like ROS CameraInfo and OpenCV)
     centres it at (i, j): add 0.5 to convert. The profile must be pinhole;
     lens distortion is a separate warp (render/distortion.py)."""
-    r_c2w = quat_to_rotmat(pose_gs.orientation)
+    # Normalise: a quaternion off unit length by ~1e-7 already gives a
+    # non-orthonormal matrix that flips edge pixels.
+    q = np.asarray(pose_gs.orientation, dtype=np.float64)
+    r_c2w = quat_to_rotmat(q / np.linalg.norm(q))
     intrinsics = Intrinsics(width=profile.width, height=profile.height, fx=profile.fx, fy=profile.fy,
                             cx=profile.cx + 0.5, cy=profile.cy + 0.5)
     return Camera.from_c2w(r_c2w, pose_gs.position, intrinsics, device=device)
