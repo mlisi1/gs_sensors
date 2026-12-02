@@ -100,7 +100,7 @@ Publishes, under the node's namespace: `image_raw` (`rgb8`), `camera_info`,
 | `sh_degree` | `-1` (auto-detect) | Force a specific SH degree instead of detecting from the PLY |
 | `compression_level` | `0` | `0`-`3`, see `gsplat2d_rendering/compression.py` |
 | `target_sh_degree` | `1` | Only used at `compression_level=2` |
-| `opacity_threshold` | `0.0` (off) | Permanently drops splats at/under this activated opacity when the model loads. Kestrel's own default (`0.05`) removes ~67% of a real trained model's splats (median opacity across a whole model is typically well under 0.05) -- a real lever, not a marginal one. Off by default pending visual verification; see `prune_low_opacity` in `gsplat2d_rendering/compression.py` |
+| `opacity_threshold` | `0.01` | Permanently drops splats at/under this activated opacity when the model loads (`0.0` = off). On a real 7.19M-splat model, over 30 training poses, compared with off: `0.01` keeps 2.81M splats, takes the same render time, leaves depth unchanged, and gives a PSNR of 73 dB median (worst 61); `0.05` keeps 2.35M, renders 22% faster, 52 dB (worst 43). Each value has its own culling index, so after changing it run once with `build_index:=true`, or culling stays off |
 | `surfel_lowpass` | `auto` | `auto`/`true`/`false`: render with the 2DGS screen-space low-pass. Must match how the model was trained (original 2DGS and spirula models before 2026-11-18: on; newer spirula: off). `auto` reads a `comment surfel_lowpass 0\|1` PLY header line, else on |
 
 **Rasterizer options** (gsplat2d-rendering's own, see its README "Rendering options"; all off by default)
@@ -148,7 +148,9 @@ The octree index is cached at `<ply_dir>/.gsplat2d_rendering/<ply_stem>.idx.npz`
 (plus `_opacityN` when `opacity_threshold` is nonzero, and `_leaf{N}_depth{D}`
 for a non-default `leaf_max`) -- build it once with `build_index:=true`, then
 omit that flag on later runs. A new `leaf_max` or `opacity_threshold` value
-gets its own file, so it needs one `build_index:=true` run. (Before library
+gets its own file, so it needs one `build_index:=true` run. The default
+`opacity_threshold` changed from `0.0` to `0.01`: an index built before that
+also needs one such run. (Before library
 `773ae3a`, the cache ignored `leaf_max`, so changing it silently did nothing.)
 Indexes cached under the older `.gs_sensors/` directory are not picked up;
 rebuild once.
@@ -429,7 +431,7 @@ ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=robot2 x:=1.0 y:=0.5 \
 |---|---|---|
 | `model` | (required) | `.ply` or training output directory |
 | `gs_frame_transform` | (identity) | World -> model frame JSON |
-| `scene_options` | | Model-loading options, `'name=value ...'`, e.g. `scene_options:="opacity_threshold=0.01"` |
+| `scene_options` | | Model-loading options, `'name=value ...'`, e.g. `scene_options:="opacity_threshold=0.05"` |
 | `world_template` | `worlds/gs_world.sdf.in` | Your own template (keep its `@...@` fields) |
 | `real_time_factor` | `1.0` | World RTF cap; `0` = as fast as possible (`timing` auto then picks sync) |
 | `gui` | `false` | Gazebo GUI (shows the floor and robots, not the splats) |

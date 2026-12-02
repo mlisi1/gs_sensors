@@ -25,7 +25,7 @@ ARGS = [
     ("model", "", "Trained model: a .ply or a training output directory (required)"),
     ("gs_frame_transform", "", "World -> model training frame JSON; empty = identity"),
     ("scene_options", "", "Model-loading options, 'name=value ...' "
-                          "(e.g. 'opacity_threshold=0.01'; README)"),
+                          "(e.g. 'opacity_threshold=0.05'; README)"),
     ("world_template", "", "World template; empty = worlds/gs_world.sdf.in"),
     ("world_name", "gs_world", "Only used for the generated file's name"),
     ("real_time_factor", "1.0", "World RTF cap; 0 = as fast as possible"),

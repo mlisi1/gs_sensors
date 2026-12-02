@@ -37,7 +37,7 @@ class CameraSensorOptions:
     sh_degree: int = -1
     compression_level: int = 0
     target_sh_degree: int = 1
-    opacity_threshold: float = 0.0
+    opacity_threshold: float = 0.01
     surfel_lowpass: bool | None = None  # None = the PLY header, else on
     # Rasterizer (gsplat2d-rendering README "Rendering options")
     max_sigma: float = 0.0

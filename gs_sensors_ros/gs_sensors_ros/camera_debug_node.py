@@ -36,7 +36,7 @@ class CameraDebugNode(Node):
         self.declare_parameter("sh_degree", -1)
         self.declare_parameter("compression_level", 0)
         self.declare_parameter("target_sh_degree", 1)
-        self.declare_parameter("opacity_threshold", 0.0)
+        self.declare_parameter("opacity_threshold", 0.01)
         # "auto" = the PLY's `comment surfel_lowpass` header, else on; see
         # gsplat2d_rendering.io.ply.load_gaussian_model.
         self.declare_parameter("surfel_lowpass", "auto")

@@ -27,15 +27,11 @@ def generate_launch_description():
                               description="0 (none) - 3 (aggressive); see gsplat2d_rendering.compression"),
         DeclareLaunchArgument("target_sh_degree", default_value="1",
                               description="Only used at compression_level 2"),
-        DeclareLaunchArgument("opacity_threshold", default_value="0.0",
+        DeclareLaunchArgument("opacity_threshold", default_value="0.01",
                               description="Permanently drops splats at/under this activated "
-                                          "opacity when the model loads (0.0 = off, no pruning). "
-                                          "Kestrel's own default is 0.05 -- on this project's real "
-                                          "test model that removes ~67% of all splats (median "
-                                          "opacity across the whole model is ~0.004), so this is "
-                                          "not a marginal cut. Off by default pending visual "
-                                          "verification -- see gsplat2d_rendering.compression's "
-                                          "prune_low_opacity"),
+                                          "opacity when the model loads (0.0 = off). The culling "
+                                          "index is cached per value: after changing it, run once "
+                                          "with build_index:=true"),
         DeclareLaunchArgument("surfel_lowpass", default_value="auto",
                               description="auto/true/false: render with the 2DGS screen-space "
                                           "low-pass. Must match how the model was trained; 'auto' "
