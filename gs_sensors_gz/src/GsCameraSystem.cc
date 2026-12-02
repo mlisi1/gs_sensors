@@ -1,0 +1,98 @@
+#include "GsCameraSystem.hh"
+
+#include <gz/common/Console.hh>
+#include <gz/plugin/Register.hh>
+#include <gz/sensors/SensorFactory.hh>
+#include <gz/sensors/Util.hh>
+#include <gz/sim/Util.hh>
+#include <gz/sim/components/CustomSensor.hh>
+#include <gz/sim/components/Name.hh>
+#include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/Sensor.hh>
+
+namespace gs_sensors_gz
+{
+void GsCameraSystem::PreUpdate(const gz::sim::UpdateInfo &,
+                               gz::sim::EntityComponentManager &_ecm)
+{
+  _ecm.EachNew<gz::sim::components::CustomSensor,
+               gz::sim::components::ParentEntity>(
+    [&](const gz::sim::Entity &_entity,
+        const gz::sim::components::CustomSensor *_custom,
+        const gz::sim::components::ParentEntity *_parent) -> bool
+    {
+      // Other systems may own other custom sensor types in the same world.
+      if (gz::sensors::customType(_custom->Data()) != kGsCameraType)
+        return true;
+
+      // Scoped name without the world, as gz-sim's own sensors use.
+      const std::string scopedName = gz::sim::removeParentScope(
+          gz::sim::scopedName(_entity, _ecm, "::", false), "::");
+      sdf::Sensor data = _custom->Data();
+      data.SetName(scopedName);
+      if (data.Topic().empty())
+        data.SetTopic(gz::sim::scopedName(_entity, _ecm) + "/gs_camera");
+
+      gz::sensors::SensorFactory factory;
+      auto sensor = factory.CreateSensor<GsCameraSensor>(data);
+      if (!sensor)
+      {
+        gzerr << "Failed to create gs_camera sensor [" << scopedName
+              << "].\n";
+        return true;
+      }
+      const auto *parentName =
+          _ecm.Component<gz::sim::components::Name>(_parent->Data());
+      if (parentName)
+        sensor->SetParent(parentName->Data());
+
+      _ecm.CreateComponent(_entity,
+          gz::sim::components::SensorTopic(sensor->Topic()));
+      this->sensors.emplace(_entity, std::move(sensor));
+      return true;
+    });
+}
+
+void GsCameraSystem::PostUpdate(const gz::sim::UpdateInfo &_info,
+                                const gz::sim::EntityComponentManager &_ecm)
+{
+  if (!_info.paused)
+  {
+    for (auto &[entity, sensor] : this->sensors)
+    {
+      // Pose and render come from the same step: no pose lag, and the
+      // stamp is exactly this step's sim time.
+      sensor->SetWorldPose(gz::sim::worldPose(entity, _ecm));
+      sensor->Update(_info.simTime, false);
+    }
+  }
+  this->RemoveSensorEntities(_ecm);
+}
+
+void GsCameraSystem::Reset(const gz::sim::UpdateInfo &_info,
+                           gz::sim::EntityComponentManager &)
+{
+  for (auto &[entity, sensor] : this->sensors)
+    sensor->SetNextDataUpdateTime(_info.simTime);
+}
+
+void GsCameraSystem::RemoveSensorEntities(
+    const gz::sim::EntityComponentManager &_ecm)
+{
+  _ecm.EachRemoved<gz::sim::components::CustomSensor>(
+    [&](const gz::sim::Entity &_entity,
+        const gz::sim::components::CustomSensor *) -> bool
+    {
+      if (this->sensors.erase(_entity) > 0)
+        gzmsg << "Removed gs_camera sensor on entity [" << _entity
+              << "].\n";
+      return true;
+    });
+}
+
+}  // namespace gs_sensors_gz
+
+GZ_ADD_PLUGIN(gs_sensors_gz::GsCameraSystem, gz::sim::System,
+              gs_sensors_gz::GsCameraSystem::ISystemPreUpdate,
+              gs_sensors_gz::GsCameraSystem::ISystemPostUpdate,
+              gs_sensors_gz::GsCameraSystem::ISystemReset)
