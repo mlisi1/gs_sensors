@@ -33,7 +33,8 @@ public:
   /// class only when the sensor is due (update_rate).
   bool Update(const std::chrono::steady_clock::duration &_now) override;
 
-  /// \brief World pose of the sensor frame for the next Update().
+  /// \brief World pose of the Gazebo sensor frame (x forward, z up) for
+  /// the next Update(). Converted to the optical frame in Update().
   void SetWorldPose(const gz::math::Pose3d &_pose);
 
   const GsCameraConfig &Config() const { return this->config; }
@@ -47,6 +48,8 @@ private:
   gz::transport::Node node;
   gz::transport::Node::Publisher imagePub;
   gz::transport::Node::Publisher depthPub;
+  /// Only advertised with <debug>true</debug>.
+  gz::transport::Node::Publisher opticalPosePub;
 };
 
 }  // namespace gs_sensors_gz

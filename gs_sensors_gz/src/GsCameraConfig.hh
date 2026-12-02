@@ -38,6 +38,8 @@ struct GsCameraConfig
   /// "16UC1" or "32FC1"; empty = the profile's depth_encoding.
   std::string depthEncoding;
   TimingMode timing{TimingMode::kSync};
+  /// Publish debug output (<topic>/optical_pose; timing logs later).
+  bool debug{false};
 };
 
 /// \brief The custom element name inside <sensor type="custom">.

@@ -13,7 +13,7 @@ class PlaceholderBackend : public GsCameraBackend
 public:
   PlaceholderBackend(uint32_t _width, uint32_t _height);
 
-  bool Render(const gz::math::Pose3d &_worldPose,
+  bool Render(const gz::math::Pose3d &_opticalWorldPose,
               const std::chrono::steady_clock::duration &_simTime,
               GsFrame &_frame) override;
 

@@ -6,9 +6,11 @@
 
 #include <gz/common/Console.hh>
 #include <gz/msgs/image.pb.h>
+#include <gz/msgs/pose.pb.h>
 #include <gz/msgs/Utility.hh>
 #include <gz/sensors/Util.hh>
 
+#include "Frames.hh"
 #include "PlaceholderBackend.hh"
 
 namespace gs_sensors_gz
@@ -78,6 +80,12 @@ bool GsCameraSensor::Load(const sdf::Sensor &_sdf)
     return false;
   }
 
+  if (this->config.debug)
+  {
+    this->opticalPosePub = this->node.Advertise<gz::msgs::Pose>(
+        this->Topic() + "/optical_pose");
+  }
+
   gzmsg << "gs_camera sensor [" << this->Name() << "] loaded: "
         << this->UpdateRate() << " Hz on [" << this->Topic() << "/*], model ["
         << this->config.model << "], profile [" << this->config.profile
@@ -92,7 +100,8 @@ void GsCameraSensor::SetWorldPose(const gz::math::Pose3d &_pose)
 
 bool GsCameraSensor::Update(const std::chrono::steady_clock::duration &_now)
 {
-  if (!this->backend->Render(this->worldPose, _now, this->frame))
+  const gz::math::Pose3d opticalPose = OpticalWorldPose(this->worldPose);
+  if (!this->backend->Render(opticalPose, _now, this->frame))
   {
     gzerr << "gs_camera sensor [" << this->Name() << "]: render failed.\n";
     return false;
@@ -121,6 +130,19 @@ bool GsCameraSensor::Update(const std::chrono::steady_clock::duration &_now)
   this->AddSequence(depthMsg.mutable_header(), "depth");
   PackDepth(this->frame, millimetres, depthMsg);
   this->depthPub.Publish(depthMsg);
+
+  if (this->opticalPosePub)
+  {
+    // The exact pose this frame was rendered at, in the world frame.
+    gz::msgs::Pose poseMsg;
+    *poseMsg.mutable_header()->mutable_stamp() = header.stamp();
+    auto *poseFrame = poseMsg.mutable_header()->add_data();
+    poseFrame->set_key("frame_id");
+    poseFrame->add_value("world");
+    poseMsg.set_name(this->Name());
+    gz::msgs::Set(&poseMsg, opticalPose);
+    this->opticalPosePub.Publish(poseMsg);
+  }
 
   return true;
 }

@@ -30,12 +30,13 @@ public:
   virtual ~GsCameraBackend() = default;
 
   /// \brief Render one frame.
-  /// \param[in] _worldPose Camera pose in the Gazebo world frame, sensor
-  /// convention (x forward, z up). Converting to the optical frame is the
-  /// backend's job (milestone 2 fixes where exactly).
+  /// \param[in] _opticalWorldPose Pose of the camera's optical frame
+  /// (x right, y down, z forward) in the Gazebo world frame. The sensor
+  /// already converted it (Frames.hh); the GS-training-frame transform is
+  /// still the backend's job, as in phase 1.
   /// \param[in] _simTime Sim time of the frame (noise seeding, logging).
   /// \param[out] _frame Filled on success.
-  virtual bool Render(const gz::math::Pose3d &_worldPose,
+  virtual bool Render(const gz::math::Pose3d &_opticalWorldPose,
                       const std::chrono::steady_clock::duration &_simTime,
                       GsFrame &_frame) = 0;
 };

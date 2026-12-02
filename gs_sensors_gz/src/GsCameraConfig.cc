@@ -104,6 +104,8 @@ std::optional<GsCameraConfig> ParseGsCameraConfig(
     ok = false;
   }
 
+  cfg.debug = elem->Get<bool>("debug", cfg.debug).first;
+
   const std::string timing = elem->Get<std::string>("timing", "sync").first;
   if (timing == "sync")
   {

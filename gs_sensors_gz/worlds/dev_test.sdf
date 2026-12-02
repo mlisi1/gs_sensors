@@ -1,8 +1,9 @@
 <?xml version="1.0"?>
 <!--
-  Milestone-1 test world: one gs_camera (placeholder renderer) on a static
-  model. Run from the source tree after sourcing the workspace:
-    gz sim -s -r gs_sensors_gz/worlds/skeleton_test.sdf
+  Dev test world: one gs_camera on a static model, with non-trivial link
+  and sensor rotations so frame mistakes show up. Run from the repo root
+  after sourcing the workspace:
+    gz sim -s -r gs_sensors_gz/worlds/dev_test.sdf
   Paths in <gz:gs_camera> are relative to this file.
 -->
 <sdf version="1.9">
@@ -18,10 +19,10 @@
 
     <model name="cam_rig">
       <static>true</static>
-      <pose>1 2 0.5 0 0 0.3</pose>
+      <pose>1 2 0.5 0.1 -0.2 0.3</pose>
       <link name="base">
         <sensor name="front_cam" type="custom" gz:type="gs_camera">
-          <pose>0.1 0 0.2 0 0 0</pose>
+          <pose>0.1 0.05 0.2 0 0.25 -0.4</pose>
           <update_rate>30</update_rate>
           <topic>front_cam</topic>
           <gz:gs_camera>
@@ -32,6 +33,7 @@
             <noise_seed>-1</noise_seed>
             <depth_encoding>16UC1</depth_encoding>
             <timing>sync</timing>
+            <debug>true</debug>
           </gz:gs_camera>
         </sensor>
       </link>
