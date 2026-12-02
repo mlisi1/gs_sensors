@@ -8,26 +8,21 @@ frame algebra here, that lives in gs_sensor_core.
 """
 from __future__ import annotations
 
-import time
-
 import rclpy
-import torch
 from rclpy.callback_groups import MutuallyExclusiveCallbackGroup
 from rclpy.executors import ExternalShutdownException, MultiThreadedExecutor
 from rclpy.node import Node
 from sensor_msgs.msg import CameraInfo, Image
 from std_msgs.msg import Header
 
-from gsplat2d_rendering import load_gaussian_model, load_or_build_octree, resolve_ply_path
-
 from gs_sensor_core.camera_profiles.schema import CameraProfile
 from gs_sensor_core.frames import GSFrameTransform, load_gs_frame_transform
-from gs_sensor_core.render import CameraRasterizer, LensDistortion, SensorNoise
+from gs_sensor_core.render import CameraSensorOptions, CameraSensorPipeline
 
 from gs_sensors_ros import debug_view
 from gs_sensors_ros.pose_source import make_pose_source
 from gs_sensors_ros.ros_conversions import (
-    DEPTH_ENCODINGS, depth_to_image_msg, profile_to_camera_info, rgb_to_image_msg)
+    depth_to_image_msg, profile_to_camera_info, rgb_to_image_msg)
 
 
 class CameraDebugNode(Node):
@@ -80,19 +75,14 @@ class CameraDebugNode(Node):
         self.declare_parameter("debug_view", False)
         self.declare_parameter("debug_view_max_depth_m", 10.0)
 
-        ply_path_param = self.get_parameter("ply_path").value
+        ply_path = self.get_parameter("ply_path").value
         profile_path = self.get_parameter("camera_profile").value
-        if not ply_path_param or not profile_path:
+        if not ply_path or not profile_path:
             raise RuntimeError("Both 'ply_path' and 'camera_profile' parameters are required")
 
-        # Accepts either a direct .ply, or a training model directory (resolved
-        # via 'iterations') -- see gsplat2d_rendering.io.paths.resolve_ply_path.
-        ply_path = resolve_ply_path(ply_path_param, iterations=self.get_parameter("iterations").value)
-
         self.profile = CameraProfile.from_yaml(profile_path)
-
         transform_path = self.get_parameter("gs_frame_transform").value
-        self.gs_transform = (
+        gs_transform = (
             load_gs_frame_transform(transform_path) if transform_path
             else GSFrameTransform.identity()
         )
@@ -100,36 +90,29 @@ class CameraDebugNode(Node):
         lowpass = str(self.get_parameter("surfel_lowpass").value).lower()
         if lowpass not in ("auto", "true", "false"):
             raise RuntimeError(f"surfel_lowpass must be auto/true/false, got {lowpass!r}")
-        self.get_logger().info(f"Loading Gaussian-splat model from {ply_path} ...")
-        model = load_gaussian_model(
-            ply_path,
+        options = CameraSensorOptions(
+            iterations=self.get_parameter("iterations").value,
             sh_degree=self.get_parameter("sh_degree").value,
             compression_level=self.get_parameter("compression_level").value,
             target_sh_degree=self.get_parameter("target_sh_degree").value,
             opacity_threshold=float(self.get_parameter("opacity_threshold").value),
             surfel_lowpass=None if lowpass == "auto" else lowpass == "true",
+            max_sigma=float(self.get_parameter("max_sigma").value),
+            near_crossing=bool(self.get_parameter("near_crossing").value),
+            supersample=int(self.get_parameter("supersample").value),
+            culling_enabled=bool(self.get_parameter("culling_enabled").value),
+            build_index=bool(self.get_parameter("build_index").value),
+            leaf_max=self.get_parameter("leaf_max").value,
+            publish_depth=bool(self.get_parameter("publish_depth").value),
+            depth_encoding=str(self.get_parameter("depth_encoding").value),
+            sensor_noise=bool(self.get_parameter("sensor_noise").value),
+            noise_seed=int(self.get_parameter("noise_seed").value),
         )
+        # Model loading, lens, noise and rasterizer: shared with the Gazebo
+        # plugin (gs_sensor_core/render/camera_sensor.py).
+        self.sensor = CameraSensorPipeline(
+            ply_path, self.profile, gs_transform, options, log=self.get_logger().info)
 
-        culling_enabled = bool(self.get_parameter("culling_enabled").value)
-        octree = None
-        if culling_enabled:
-            octree = load_or_build_octree(
-                ply_path,
-                model.get_xyz.detach().cpu().numpy(),
-                leaf_max=self.get_parameter("leaf_max").value,
-                build_index=bool(self.get_parameter("build_index").value),
-                opacity_threshold=float(self.get_parameter("opacity_threshold").value),
-            )
-            # Required precondition for SplatRenderer's contiguous-slice
-            # gather (gsplat2d_rendering/render/rasterizer.py): without
-            # this, leaf j's points wouldn't actually be at
-            # model.xyz[node_offsets[j]:node_offsets[j+1]], and gather
-            # would silently pull the wrong splats, not just be slow.
-            # One-time cost at startup, not per-frame.
-            perm = torch.from_numpy(octree.flat_indices).long().to(model.xyz.device)
-            model.reorder_(perm)
-
-        self._total_splats = model.num_points
         self._debug = bool(self.get_parameter("debug").value)
         # Separate from `debug`: the per-stage breakdown forces a
         # torch.cuda.synchronize() at each stage boundary, which costs real
@@ -143,32 +126,6 @@ class CameraDebugNode(Node):
         # debug_view.py.
         self._debug_view = bool(self.get_parameter("debug_view").value)
         self._debug_view_max_depth_m = float(self.get_parameter("debug_view_max_depth_m").value)
-
-        publish_depth = bool(self.get_parameter("publish_depth").value)
-        self._depth_encoding = str(self.get_parameter("depth_encoding").value) or self.profile.depth_encoding
-        if self._depth_encoding not in DEPTH_ENCODINGS:
-            raise RuntimeError(f"depth_encoding must be one of {DEPTH_ENCODINGS}, got {self._depth_encoding!r}")
-        # Distortion is a warp after a pinhole render of a canvas covering
-        # every ray the distorted camera sees (gs_sensor_core/render/distortion.py).
-        self.lens = LensDistortion(self.profile)
-        if not self.lens.is_identity:
-            rp = self.lens.render_profile
-            self.get_logger().info(
-                f"{self.profile.distortion_model} lens: rendering a {rp.width}x{rp.height} pinhole "
-                f"canvas (scale {self.lens.canvas_scale:.2f}) and warping it")
-        seed = int(self.get_parameter("noise_seed").value)
-        self.noise = SensorNoise(self.profile, seed=None if seed < 0 else seed)
-        self._apply_noise = bool(self.get_parameter("sensor_noise").value) and self.noise.enabled
-        self.rasterizer = CameraRasterizer(
-            model, self.lens.render_profile,
-            gs_scale=self.gs_transform.scale,
-            publish_depth=publish_depth,
-            octree=octree,
-            culling_enabled=culling_enabled,
-            max_sigma=float(self.get_parameter("max_sigma").value),
-            near_crossing=bool(self.get_parameter("near_crossing").value),
-            supersample=int(self.get_parameter("supersample").value),
-        )
 
         # A dedicated group, distinct from the timer's default one, so a
         # MultiThreadedExecutor (see main()) can process an incoming pose
@@ -189,7 +146,7 @@ class CameraDebugNode(Node):
         self._image_pub = self.create_publisher(Image, "image_raw", 10)
         self._info_pub = self.create_publisher(CameraInfo, "camera_info", 10)
         self._depth_pub = (
-            self.create_publisher(Image, "depth/image_raw", 10) if publish_depth else None
+            self.create_publisher(Image, "depth/image_raw", 10) if options.publish_depth else None
         )
 
         self._period_s = 1.0 / self.profile.update_rate
@@ -219,14 +176,8 @@ class CameraDebugNode(Node):
         # pose_source.py's `pose_stamp` docstring.
         publish_stamp = self.pose_source.pose_stamp() or stamp
 
-        pose_gs = self.gs_transform.apply(pose_world)
-
-        t0 = time.perf_counter()
-        result = self.rasterizer.render(pose_gs, profile=self._enable_profiling)
-        rgb, depth = self.lens.apply(result.rgb, result.depth)
-        if self._apply_noise:
-            rgb, depth = self.noise.apply(rgb, depth)
-        elapsed_s = time.perf_counter() - t0
+        frame = self.sensor.render(pose_world, profiling=self._enable_profiling)
+        rgb, depth, elapsed_s = frame.rgb, frame.depth, frame.render_s
 
         if self._debug:
             # A dedicated flag rather than the ROS log-level mechanism --
@@ -235,11 +186,11 @@ class CameraDebugNode(Node):
             # to also gate per-stage profiling (extra torch.cuda.synchronize()
             # calls) so it's never paid on the normal hot path.
             msg = (
-                f"Rendered {result.num_rendered:,} / {self._total_splats:,} splats "
+                f"Rendered {frame.num_rendered:,} / {self.sensor.total_splats:,} splats "
                 f"in {elapsed_s * 1000:.1f} ms"
             )
-            if result.timings:
-                breakdown = " ".join(f"{k}={v:.1f}ms" for k, v in result.timings.items())
+            if frame.timings:
+                breakdown = " ".join(f"{k}={v:.1f}ms" for k, v in frame.timings.items())
                 msg += f" [{breakdown}]"
             if pose_age_s is not None:
                 msg += f" (pose age {pose_age_s * 1000:.1f} ms)"
@@ -252,7 +203,7 @@ class CameraDebugNode(Node):
                 f"{self.profile.update_rate:.1f} Hz -- dropping frame timing",
                 throttle_duration_sec=5.0,
             )
-        if result.num_rendered == 0:
+        if frame.num_rendered == 0:
             self.get_logger().warn(
                 "0 splats rendered this frame -- the camera pose is outside the model's "
                 "content (or entirely culled). Check gs_frame_transform and the pose source, "
@@ -270,7 +221,7 @@ class CameraDebugNode(Node):
         self._image_pub.publish(rgb_to_image_msg(rgb, header))
         self._info_pub.publish(profile_to_camera_info(self.profile, header))
         if self._depth_pub is not None and depth is not None:
-            self._depth_pub.publish(depth_to_image_msg(depth, header, self._depth_encoding))
+            self._depth_pub.publish(depth_to_image_msg(depth, header, self.sensor.depth_encoding))
 
 
 def main(args=None):

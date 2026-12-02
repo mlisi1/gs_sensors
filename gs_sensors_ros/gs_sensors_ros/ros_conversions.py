@@ -10,7 +10,8 @@ from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
-from gs_sensor_core.camera_profiles.schema import DEPTH_ENCODINGS, CameraProfile
+from gs_sensor_core.camera_profiles.schema import CameraProfile
+from gs_sensor_core.render import encode_depth
 
 _POINTCLOUD_FIELDS = [
     PointField(name="x", offset=0, datatype=PointField.FLOAT32, count=1),
@@ -46,24 +47,16 @@ def rgb_to_image_msg(rgb: np.ndarray, header: Header) -> Image:
 
 
 def depth_to_image_msg(depth: np.ndarray, header: Header, encoding: str = "32FC1") -> Image:
-    """`depth` in meters, 0 = no measurement. "32FC1": float meters.
-    "16UC1": integer millimetres, what the RealSense ROS driver publishes;
-    0 stays 0, and depth beyond 65.535 m (not representable) becomes 0."""
+    """`depth` in meters, 0 = no measurement; packed by
+    gs_sensor_core.render.encode_depth ("32FC1" float m, "16UC1" uint16 mm)."""
+    data = encode_depth(depth, encoding)
     msg = Image()
     msg.header = header
     msg.height, msg.width = depth.shape[:2]
     msg.encoding = encoding
     msg.is_bigendian = 0
-    if encoding == "16UC1":
-        mm = np.rint(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0) * 1000.0)
-        mm[(mm < 0) | (mm > 65535)] = 0
-        msg.step = msg.width * 2
-        msg.data = np.ascontiguousarray(mm, dtype=np.uint16).tobytes()
-    elif encoding == "32FC1":
-        msg.step = msg.width * 4
-        msg.data = np.ascontiguousarray(depth, dtype=np.float32).tobytes()
-    else:
-        raise ValueError(f"depth encoding must be one of {DEPTH_ENCODINGS}, got {encoding!r}")
+    msg.step = msg.width * data.itemsize
+    msg.data = data.tobytes()
     return msg
 
 
