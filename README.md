@@ -256,12 +256,18 @@ runs on without that sensor.
 | `depth_encoding` | profile's | `16UC1` (uint16 mm) or `32FC1` (float m) |
 | `timing` | `auto` | `auto`, `sync` or `async`, see "Timing" |
 | `debug` | `false` | Timing log once a second, and the rendered pose on `<topic>/optical_pose` |
+| *any camera node option* | the node's | Model loading, rasterizer and culling options, same names, values and defaults as the camera node's launch arguments ("Launch arguments" above): `iterations`, `sh_degree`, `compression_level`, `target_sh_degree`, `opacity_threshold`, `surfel_lowpass` (`auto`/`true`/`false`), `max_sigma`, `near_crossing`, `culling_enabled`, `build_index`, `leaf_max`, `publish_depth` |
 
 Standard `<sensor>` elements: `<topic>` (default `<scoped name>/gs_camera`);
 `<update_rate>` overrides the profile's `update_rate`; `<gz_frame_id>`
 overrides the profile's `frame_id` (the header `frame_id` of every message).
-Model-loading options the node exposes (culling, opacity threshold, SH degree,
-...) aren't SDF elements yet; the plugin uses the node's defaults.
+Every element other than `model`, `profile`, `gs_frame_transform`, `timing`
+and `debug` goes as text to `gs_sensor_core`'s
+`CameraSensorOptions.from_strings`, which converts it by the option's type
+(bools: `true`/`false`/`1`/`0`). An unknown or misspelled name, a bad value
+or a duplicate fails the sensor's load with all the problems in one error,
+rather than being ignored. Cameras on the same model share one loaded copy
+only when their model-loading options match.
 
 The pose is the sensor entity's world pose (model, link and sensor `<pose>`
 composed). Like every Gazebo camera, the sensor frame looks along **+x with
@@ -372,7 +378,9 @@ with `gs_frame_transform` (below), or the robot drives through or above it.
 | `camera_name` | `camera` | ROS namespace of the camera topics |
 | `world_template` | `worlds/gs_robot.sdf.in` | Your own template (keep its `@...@` fields and names) |
 | `robot_pose` | `0 0 0 0 0 0` | Start pose, `x y z roll pitch yaw` |
-| `timing`, `supersample`, `sensor_noise`, `debug` | `auto`, `2`, `true`, `false` | The `<gz:gs_camera>` elements |
+| `timing`, `supersample`, `sensor_noise` | `auto`, `2`, `true` | The `<gz:gs_camera>` elements |
+| `options` | | More `<gz:gs_camera>` options, `'name=value ...'`, e.g. `options:="opacity_threshold=0.05 culling_enabled=false"`; win over `supersample` / `sensor_noise` |
+| `debug` | `false` | `<debug>`, and gz-sim at `-v 3` so its log lines show |
 | `real_time_factor` | `1.0` | World RTF cap; `0` = as fast as possible (`timing` auto then picks sync) |
 | `gui` | `false` | Gazebo GUI (shows the floor and robot, not the splats) |
 

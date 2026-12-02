@@ -8,12 +8,13 @@ model loading (+ octree reorder), the GS-training-frame transform,
 """
 from __future__ import annotations
 
+import dataclasses
 import os
 import threading
 import time
 import weakref
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import Callable, get_type_hints
 
 import numpy as np
 import torch
@@ -50,6 +51,57 @@ class CameraSensorOptions:
     depth_encoding: str = ""  # "" = the profile's
     sensor_noise: bool = True
     noise_seed: int = -1      # < 0 = a fresh random stream each run
+
+    def __post_init__(self):
+        if self.supersample < 1:
+            raise ValueError(f"supersample must be >= 1, got {self.supersample}")
+        if self.leaf_max < 1:
+            raise ValueError(f"leaf_max must be >= 1, got {self.leaf_max}")
+
+    @classmethod
+    def from_strings(cls, values: dict[str, str]) -> "CameraSensorOptions":
+        """Options from text (the Gazebo plugin's SDF elements), converted by
+        each field's type. Bools: true/false/1/0; `surfel_lowpass` also
+        takes `auto` (= None). Unknown names and bad values raise
+        ValueError, all of them in one message."""
+        hints = get_type_hints(cls)
+        kwargs, problems = {}, []
+        for name, text in values.items():
+            if name not in hints:
+                problems.append(f"unknown option <{name}> (known: {', '.join(hints)})")
+                continue
+            try:
+                kwargs[name] = _parse_option(hints[name], text.strip())
+            except ValueError:
+                problems.append(f"<{name}>: can't read {text!r} as {_type_name(hints[name])}")
+        if problems:
+            raise ValueError("; ".join(problems))
+        return cls(**kwargs)
+
+
+_TRUE, _FALSE = ("true", "1"), ("false", "0")
+
+
+def _parse_option(kind, text: str):
+    if kind is bool or kind == (bool | None):
+        if text.lower() in _TRUE:
+            return True
+        if text.lower() in _FALSE:
+            return False
+        if kind != bool and text.lower() == "auto":
+            return None
+        raise ValueError(text)
+    if kind is int:
+        return int(text)
+    if kind is float:
+        return float(text)
+    return text
+
+
+def _type_name(kind) -> str:
+    if kind == (bool | None):
+        return "true, false or auto"
+    return {bool: "true or false", int: "an integer", float: "a number"}.get(kind, "text")
 
 
 @dataclass
@@ -174,12 +226,16 @@ class CameraSensorPipeline:
 
     @classmethod
     def from_paths(cls, model_path: str, profile_path: str, gs_frame_transform_path: str = "",
-                   log: Callable[[str], None] = print, **options) -> "CameraSensorPipeline":
-        """Everything from files and plain values (the Gazebo plugin's entry)."""
+                   log: Callable[[str], None] = print, options_text: dict[str, str] | None = None,
+                   **options) -> "CameraSensorPipeline":
+        """Everything from files and plain values (the Gazebo plugin's
+        entry). `options_text`: options as text (`CameraSensorOptions.
+        from_strings`); `**options`: typed values, applied on top."""
+        opts = dataclasses.replace(CameraSensorOptions.from_strings(options_text or {}), **options)
         profile = CameraProfile.from_yaml(profile_path)
         transform = (load_gs_frame_transform(gs_frame_transform_path)
                      if gs_frame_transform_path else GSFrameTransform.identity())
-        return cls(model_path, profile, transform, CameraSensorOptions(**options), log=log)
+        return cls(model_path, profile, transform, opts, log=log)
 
     def render(self, pose_world: Pose, profiling: bool = False) -> CameraFrame:
         """`pose_world`: the optical frame (x right, y down, z forward) in the

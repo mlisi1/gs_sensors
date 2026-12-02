@@ -64,10 +64,9 @@
             <model>@MODEL@</model>
             <profile>@PROFILE@</profile>
             @GS_FRAME_TRANSFORM_ELEMENT@
-            <supersample>@SUPERSAMPLE@</supersample>
-            <sensor_noise>@SENSOR_NOISE@</sensor_noise>
             <timing>@TIMING@</timing>
             <debug>@DEBUG@</debug>
+            @OPTIONS_ELEMENTS@
           </gz:gs_camera>
         </sensor>
       </link>

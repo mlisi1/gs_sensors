@@ -49,7 +49,10 @@ _ARGS = [
     ("timing", "auto", "gs_camera <timing>: auto, sync or async"),
     ("supersample", "2", "gs_camera <supersample>"),
     ("sensor_noise", "true", "gs_camera <sensor_noise>"),
-    ("debug", "false", "gs_camera <debug>: timing log + optical_pose topic"),
+    ("debug", "false", "gs_camera <debug>: timing log + optical_pose topic (and gz-sim -v 3)"),
+    ("options", "", "More <gz:gs_camera> render options, 'name=value ...' "
+                    "(e.g. 'opacity_threshold=0.05 culling_enabled=false'; README); "
+                    "these win over supersample / sensor_noise"),
     ("real_time_factor", "1.0", "World real_time_factor; 0 = as fast as possible"),
     ("gui", "false", "Start the Gazebo GUI (it shows the floor and robot, not the splats)"),
 ]
@@ -57,6 +60,18 @@ _ARGS = [
 
 def _abs(path: str) -> str:
     return os.path.abspath(os.path.expanduser(path)) if path else ""
+
+
+def _option_elements(arg: dict) -> str:
+    """supersample, sensor_noise and 'a=1 b=x' options -> render option
+    elements, later ones winning. The plugin validates names and values."""
+    options = {"supersample": arg["supersample"], "sensor_noise": arg["sensor_noise"]}
+    for pair in arg["options"].split():
+        name, sep, value = pair.partition("=")
+        if not sep or not name.isidentifier():
+            raise RuntimeError(f"gz_camera.launch.py: options: expected name=value, got '{pair}'")
+        options[name] = value
+    return "".join(f"<{name}>{value}</{name}>" for name, value in options.items())
 
 
 def _setup(context):
@@ -77,10 +92,9 @@ def _setup(context):
         "@PROFILE@": profile,
         "@GS_FRAME_TRANSFORM_ELEMENT@":
             f"<gs_frame_transform>{transform}</gs_frame_transform>" if transform else "",
-        "@SUPERSAMPLE@": arg["supersample"],
-        "@SENSOR_NOISE@": arg["sensor_noise"],
         "@TIMING@": arg["timing"],
         "@DEBUG@": arg["debug"],
+        "@OPTIONS_ELEMENTS@": _option_elements(arg),
         "@REAL_TIME_FACTOR@": arg["real_time_factor"],
         "@ROBOT_POSE@": arg["robot_pose"],
     }
@@ -91,7 +105,9 @@ def _setup(context):
         f.write(world)
 
     ns = "/" + arg["camera_name"].strip("/")
-    gz_cmd = ["gz", "sim", "-r"] + ([] if arg["gui"].lower() == "true" else ["-s"]) + [world_path]
+    gz_cmd = (["gz", "sim", "-r"] + ([] if arg["gui"].lower() == "true" else ["-s"])
+              # the plugin's load/timing messages are gzmsg (level 3)
+              + (["-v", "3"] if arg["debug"].lower() == "true" else []) + [world_path])
     sim_time = {"use_sim_time": True}
     return [
         ExecuteProcess(cmd=gz_cmd, output="screen", on_exit=Shutdown()),

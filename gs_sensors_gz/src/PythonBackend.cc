@@ -1,6 +1,7 @@
 #include "PythonBackend.hh"
 
 #include <cstring>
+#include <map>
 
 #include <gz/common/Console.hh>
 #include <pybind11/embed.h>
@@ -48,10 +49,10 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
       impl.pipeline = cls.attr("from_paths")(
           _config.model, _config.profile, _config.gsFrameTransform,
           py::arg("log") = log,
-          py::arg("supersample") = _config.supersample,
-          py::arg("sensor_noise") = _config.sensorNoise,
-          py::arg("noise_seed") = _config.noiseSeed,
-          py::arg("depth_encoding") = _config.depthEncoding);
+          py::arg("options_text") = py::dict(
+              py::cast(std::map<std::string, std::string>(
+                  _config.renderOptions.begin(),
+                  _config.renderOptions.end()))));
 
       totalSplats = impl.pipeline.attr("total_splats").cast<uint64_t>();
       py::object profile = impl.pipeline.attr("profile");

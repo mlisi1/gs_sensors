@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include <sdf/Element.hh>
 
@@ -25,7 +27,10 @@ enum class TimingMode
   kAsync,
 };
 
-/// \brief Settings from <gz:gs_camera>. Mirrors the phase-1 node's params.
+/// \brief Settings from <gz:gs_camera>. The plugin reads the files, timing
+/// and debug; every other child element is a render option, passed as text
+/// to gs_sensor_core's CameraSensorOptions.from_strings, which converts and
+/// validates it (unknown names fail the sensor's load).
 struct GsCameraConfig
 {
   /// Trained model: a PLY file or a directory the library resolves.
@@ -34,14 +39,9 @@ struct GsCameraConfig
   std::string profile;
   /// Optional GS-training-frame <-> world Sim(3) JSON. Empty = identity.
   std::string gsFrameTransform;
-  /// Supersampling factor per axis (phase-1 default 2).
-  int supersample{2};
-  /// Apply the profile's depth_noise / rgb_noise sections.
-  bool sensorNoise{true};
-  /// Noise RNG seed; negative = nondeterministic.
-  int64_t noiseSeed{-1};
-  /// "16UC1" or "32FC1"; empty = the profile's depth_encoding.
-  std::string depthEncoding;
+  /// Render options (supersample, sensor_noise, opacity_threshold, ...)
+  /// as (element name, text), in SDF order.
+  std::vector<std::pair<std::string, std::string>> renderOptions;
   TimingMode timing{TimingMode::kAuto};
   /// Debug output: <topic>/optical_pose and a timing log once a second.
   bool debug{false};

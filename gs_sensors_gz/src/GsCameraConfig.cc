@@ -1,7 +1,7 @@
 #include "GsCameraConfig.hh"
 
 #include <filesystem>
-#include <stdexcept>
+#include <set>
 
 #include <gz/common/Console.hh>
 
@@ -11,6 +11,10 @@ namespace gs_sensors_gz
 {
 namespace
 {
+/// Elements the plugin itself reads; all others are render options.
+const std::set<std::string> kPluginElements{
+    "model", "profile", "gs_frame_transform", "timing", "debug"};
+
 /// Resolve _path against the directory of the SDF file _elem came from.
 std::string ResolvePath(const std::string &_path, const sdf::ElementPtr &_elem)
 {
@@ -68,40 +72,27 @@ std::optional<GsCameraConfig> ParseGsCameraConfig(
     }
   }
 
-  cfg.supersample = elem->Get<int>("supersample", cfg.supersample).first;
-  if (cfg.supersample < 1)
+  // Everything else is a render option, validated by the Python side.
+  for (auto child = elem->GetFirstElement(); child;
+       child = child->GetNextElement())
   {
-    gzerr << where << "<supersample> must be >= 1, got "
-          << cfg.supersample << ".\n";
-    ok = false;
-  }
-  cfg.sensorNoise = elem->Get<bool>("sensor_noise", cfg.sensorNoise).first;
-  // sdf::Param has no int64 type; parse the text ourselves.
-  if (auto [seed, found] = elem->Get<std::string>("noise_seed", "");
-      found && !seed.empty())
-  {
-    try
+    std::string name = child->GetName();
+    if (name.rfind("gz:", 0) == 0)
+      name = name.substr(3);
+    if (kPluginElements.count(name))
+      continue;
+    std::string text;
+    if (auto value = child->GetValue())
+      text = value->GetAsString();
+    for (const auto &[seen, _] : cfg.renderOptions)
     {
-      size_t used = 0;
-      cfg.noiseSeed = std::stoll(seed, &used);
-      if (used != seed.size())
-        throw std::invalid_argument(seed);
+      if (seen == name)
+      {
+        gzerr << where << "<" << name << "> is given twice.\n";
+        ok = false;
+      }
     }
-    catch (const std::exception &)
-    {
-      gzerr << where << "<noise_seed> must be an integer, got [" << seed
-            << "].\n";
-      ok = false;
-    }
-  }
-
-  cfg.depthEncoding = elem->Get<std::string>("depth_encoding", "").first;
-  if (!cfg.depthEncoding.empty() && cfg.depthEncoding != "16UC1" &&
-      cfg.depthEncoding != "32FC1")
-  {
-    gzerr << where << "<depth_encoding> must be 16UC1, 32FC1 or empty, got ["
-          << cfg.depthEncoding << "].\n";
-    ok = false;
+    cfg.renderOptions.emplace_back(name, text);
   }
 
   cfg.debug = elem->Get<bool>("debug", cfg.debug).first;
