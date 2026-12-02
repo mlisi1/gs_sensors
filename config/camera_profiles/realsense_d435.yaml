@@ -24,6 +24,8 @@ cx: 313.39
 cy: 251.59
 frame_id: camera_color_optical_frame
 update_rate: 30.0
+# The RealSense ROS driver publishes depth as 16-bit integer millimetres.
+depth_encoding: 16UC1
 
 # Stereo depth noise (gs_sensor_core/render/noise.py), from Intel's
 # documentation, not measured on this unit:

@@ -66,8 +66,9 @@ class CameraDebugNode(Node):
         self.declare_parameter("world_frame", "world")
         self.declare_parameter("camera_frame", "")
         self.declare_parameter("publish_depth", True)
-        # "32FC1" float meters, or "16UC1" integer mm like the RealSense driver.
-        self.declare_parameter("depth_encoding", "32FC1")
+        # "32FC1" float meters or "16UC1" integer mm; "" = the profile's
+        # depth_encoding (realsense_d435.yaml: 16UC1, like the real driver).
+        self.declare_parameter("depth_encoding", "")
         # Apply the profile's depth_noise / rgb_noise sections (if any);
         # noise_seed < 0 = a fresh random stream each run.
         self.declare_parameter("sensor_noise", True)
@@ -144,7 +145,7 @@ class CameraDebugNode(Node):
         self._debug_view_max_depth_m = float(self.get_parameter("debug_view_max_depth_m").value)
 
         publish_depth = bool(self.get_parameter("publish_depth").value)
-        self._depth_encoding = str(self.get_parameter("depth_encoding").value)
+        self._depth_encoding = str(self.get_parameter("depth_encoding").value) or self.profile.depth_encoding
         if self._depth_encoding not in DEPTH_ENCODINGS:
             raise RuntimeError(f"depth_encoding must be one of {DEPTH_ENCODINGS}, got {self._depth_encoding!r}")
         # Distortion is a warp after a pinhole render of a canvas covering

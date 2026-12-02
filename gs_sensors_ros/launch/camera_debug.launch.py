@@ -50,9 +50,9 @@ def generate_launch_description():
         DeclareLaunchArgument("supersample", default_value="2",
                               description="Render k x k sub-samples per pixel and box-average RGB "
                                           "(anti-shimmer; 1 = off). Depth = nearest sub-sample hit"),
-        DeclareLaunchArgument("depth_encoding", default_value="32FC1",
-                              description="32FC1 (float meters) or 16UC1 (integer mm, like the "
-                                          "RealSense driver)"),
+        DeclareLaunchArgument("depth_encoding", default_value="",
+                              description="32FC1 (float meters) or 16UC1 (integer mm); empty = "
+                                          "the camera profile's depth_encoding"),
         DeclareLaunchArgument("sensor_noise", default_value="true",
                               description="Apply the camera profile's depth_noise / rgb_noise "
                                           "sections (false = noise-free images)"),

@@ -10,7 +10,7 @@ from sensor_msgs.msg import CameraInfo, Image, PointCloud2, PointField
 from sensor_msgs_py import point_cloud2
 from std_msgs.msg import Header
 
-from gs_sensor_core.camera_profiles.schema import CameraProfile
+from gs_sensor_core.camera_profiles.schema import DEPTH_ENCODINGS, CameraProfile
 
 _POINTCLOUD_FIELDS = [
     PointField(name="x", offset=0, datatype=PointField.FLOAT32, count=1),
@@ -43,9 +43,6 @@ def rgb_to_image_msg(rgb: np.ndarray, header: Header) -> Image:
     msg.step = msg.width * 3
     msg.data = np.ascontiguousarray(rgb).tobytes()
     return msg
-
-
-DEPTH_ENCODINGS = ("32FC1", "16UC1")
 
 
 def depth_to_image_msg(depth: np.ndarray, header: Header, encoding: str = "32FC1") -> Image:

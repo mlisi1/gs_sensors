@@ -9,7 +9,9 @@ coefficients are those a calibration (e.g. `camera_calibration`) reports.
 keys are omitted) is an ideal pinhole.
 
 Optional `depth_noise` / `rgb_noise` sections describe the sensor's noise
-(see render/noise.py); omitted means a noise-free image.
+(see render/noise.py); omitted means a noise-free image. `depth_encoding`
+is the depth image format the real driver publishes: "32FC1" (float
+meters, the default) or "16UC1" (integer millimetres, e.g. RealSense).
 
 Profiles are data (YAML), never Python -- see config/camera_profiles/*.yaml.
 Adding a camera should never require a code change.
@@ -22,6 +24,8 @@ from pathlib import Path
 import yaml
 
 _REQUIRED_KEYS = ("width", "height", "fx", "fy", "cx", "cy", "frame_id", "update_rate")
+
+DEPTH_ENCODINGS = ("32FC1", "16UC1")
 
 # CameraInfo.distortion_model name -> number of coefficients (CameraInfo.d order).
 DISTORTION_MODELS = {
@@ -66,8 +70,11 @@ class CameraProfile:
     distortion_coeffs: tuple[float, ...] = (0.0, 0.0, 0.0, 0.0, 0.0)
     depth_noise: DepthNoise | None = None
     rgb_noise: RgbNoise | None = None
+    depth_encoding: str = "32FC1"
 
     def __post_init__(self):
+        if self.depth_encoding not in DEPTH_ENCODINGS:
+            raise ValueError(f"depth_encoding must be one of {DEPTH_ENCODINGS}, got {self.depth_encoding!r}")
         n = DISTORTION_MODELS.get(self.distortion_model)
         if n is None:
             raise ValueError(f"distortion_model must be one of {sorted(DISTORTION_MODELS)}, "
@@ -106,4 +113,5 @@ class CameraProfile:
             distortion_coeffs=tuple(float(c) for c in coeffs),
             depth_noise=DepthNoise(**data["depth_noise"]) if data.get("depth_noise") else None,
             rgb_noise=RgbNoise(**data["rgb_noise"]) if data.get("rgb_noise") else None,
+            depth_encoding=str(data.get("depth_encoding", "32FC1")),
         )
