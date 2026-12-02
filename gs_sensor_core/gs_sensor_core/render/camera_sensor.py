@@ -8,7 +8,10 @@ model loading (+ octree reorder), the GS-training-frame transform,
 """
 from __future__ import annotations
 
+import os
+import threading
 import time
+import weakref
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -72,7 +75,64 @@ def encode_depth(depth: np.ndarray, encoding: str) -> np.ndarray:
     raise ValueError(f"depth encoding must be one of {DEPTH_ENCODINGS}, got {encoding!r}")
 
 
+class _LoadedModel:
+    """A model + its octree, already reordered for culling. Read-only once
+    built, so several pipelines (cameras) can render from one copy."""
+
+    def __init__(self, ply_path: str, options: CameraSensorOptions, log: Callable[[str], None]):
+        log(f"Loading Gaussian-splat model from {ply_path} ...")
+        self.model = load_gaussian_model(
+            ply_path,
+            sh_degree=options.sh_degree,
+            compression_level=options.compression_level,
+            target_sh_degree=options.target_sh_degree,
+            opacity_threshold=options.opacity_threshold,
+            surfel_lowpass=options.surfel_lowpass,
+        )
+        self.octree = None
+        if options.culling_enabled:
+            self.octree = load_or_build_octree(
+                ply_path,
+                self.model.get_xyz.detach().cpu().numpy(),
+                leaf_max=options.leaf_max,
+                build_index=options.build_index,
+                opacity_threshold=options.opacity_threshold,
+            )
+        # None = no cached index and build_index off: the library has
+        # already warned, and the renderer runs without culling.
+        if self.octree is not None:
+            # Required by the renderer's contiguous-slice gather: without it
+            # leaf j's splats aren't at model.xyz[node_offsets[j]:...] and
+            # culling silently renders the wrong splats (CLAUDE.md).
+            perm = torch.from_numpy(self.octree.flat_indices).long().to(self.model.xyz.device)
+            self.model.reorder_(perm)
+
+
+# Models currently in use, keyed by everything that changes what gets
+# loaded. Weak values: the model is freed when its last pipeline goes.
+_MODELS: "weakref.WeakValueDictionary[tuple, _LoadedModel]" = weakref.WeakValueDictionary()
+_MODELS_LOCK = threading.Lock()
+
+
+def _shared_model(ply_path: str, options: CameraSensorOptions, log: Callable[[str], None]) -> _LoadedModel:
+    o = options
+    key = (os.path.realpath(ply_path), o.sh_degree, o.compression_level, o.target_sh_degree, o.opacity_threshold,
+           o.surfel_lowpass, o.culling_enabled, o.leaf_max if o.culling_enabled else None,
+           o.build_index if o.culling_enabled else None)
+    with _MODELS_LOCK:
+        loaded = _MODELS.get(key)
+        if loaded is None:
+            loaded = _LoadedModel(ply_path, options, log)
+            _MODELS[key] = loaded
+        else:
+            log(f"Sharing the already loaded model {ply_path}")
+        return loaded
+
+
 class CameraSensorPipeline:
+    """One camera. Cameras on the same model file with the same load options
+    share one loaded copy (GPU memory), each with its own rasterizer, lens
+    and noise stream."""
 
     def __init__(self, model_path: str, profile: CameraProfile,
                  gs_transform: GSFrameTransform | None = None,
@@ -88,30 +148,8 @@ class CameraSensorPipeline:
         # A direct .ply, or a training model directory resolved via
         # `iterations` (gsplat2d_rendering.io.paths.resolve_ply_path).
         ply_path = resolve_ply_path(model_path, iterations=options.iterations)
-        log(f"Loading Gaussian-splat model from {ply_path} ...")
-        model = load_gaussian_model(
-            ply_path,
-            sh_degree=options.sh_degree,
-            compression_level=options.compression_level,
-            target_sh_degree=options.target_sh_degree,
-            opacity_threshold=options.opacity_threshold,
-            surfel_lowpass=options.surfel_lowpass,
-        )
-
-        octree = None
-        if options.culling_enabled:
-            octree = load_or_build_octree(
-                ply_path,
-                model.get_xyz.detach().cpu().numpy(),
-                leaf_max=options.leaf_max,
-                build_index=options.build_index,
-                opacity_threshold=options.opacity_threshold,
-            )
-            # Required by the renderer's contiguous-slice gather: without it
-            # leaf j's splats aren't at model.xyz[node_offsets[j]:...] and
-            # culling silently renders the wrong splats (CLAUDE.md).
-            perm = torch.from_numpy(octree.flat_indices).long().to(model.xyz.device)
-            model.reorder_(perm)
+        self._loaded = _shared_model(ply_path, options, log)  # keeps it alive
+        model, octree = self._loaded.model, self._loaded.octree
         self.total_splats = model.num_points
 
         # Distortion is a warp after a pinhole render of a canvas covering
