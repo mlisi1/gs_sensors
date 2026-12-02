@@ -54,27 +54,15 @@ def generate_launch_description():
                                           "each point's intensity ([0,1] range) -- 0.0 (default) "
                                           "disables it"),
         DeclareLaunchArgument("culling_enabled", default_value="false",
-                              description="Octree-based vertical-FOV-band broad phase + LOD "
+                              description="Octree-based vertical-FOV-band broad phase "
                                           "(see gs_sensor_core/render/lidar/culling.py) -- NOT "
                                           "camera-style frustum culling, a panoramic LiDAR pose "
                                           "already covers the full 360-degree azimuth. Defaults "
                                           "off: measured on Crosslab_lidar, this doesn't pay for "
-                                          "its own overhead at conservative settings, and only "
-                                          "helps at aggressive lod_ray_pitch_cutoff values that "
-                                          "cost real accuracy -- see TODO.md before enabling"),
+                                          "its own overhead -- see TODO.md before enabling"),
         DeclareLaunchArgument("culling_margin_deg", default_value="5.0",
                               description="Conservative buffer added to the vertical-FOV-band "
                                           "broad-phase test, degrees"),
-        DeclareLaunchArgument("octree_lod", default_value="false",
-                              description="Merge distant/angularly-small splats into precomputed "
-                                          "proxies -- the lever that actually matches this "
-                                          "sensor's bottleneck (tens of thousands of rays vs. a "
-                                          "camera's millions of pixels), see LidarRasterizer's "
-                                          "class docstring. Requires build_index:=true at least "
-                                          "once to compute proxies"),
-        DeclareLaunchArgument("lod_ray_pitch_cutoff", default_value="1.0",
-                              description="A leaf uses its LOD proxy when its angular size (as "
-                                          "seen from the sensor) is below this many ray-widths"),
         DeclareLaunchArgument("build_index", default_value="false",
                               description="Build (and cache) the octree index if none exists yet "
                                           "for this checkpoint -- one-time cost, cached under "
@@ -122,8 +110,6 @@ def generate_launch_description():
             "intensity_noise_stddev": ParameterValue(LaunchConfiguration("intensity_noise_stddev"), value_type=float),
             "culling_enabled": ParameterValue(LaunchConfiguration("culling_enabled"), value_type=bool),
             "culling_margin_deg": ParameterValue(LaunchConfiguration("culling_margin_deg"), value_type=float),
-            "octree_lod": ParameterValue(LaunchConfiguration("octree_lod"), value_type=bool),
-            "lod_ray_pitch_cutoff": ParameterValue(LaunchConfiguration("lod_ray_pitch_cutoff"), value_type=float),
             "build_index": ParameterValue(LaunchConfiguration("build_index"), value_type=bool),
             "leaf_max": ParameterValue(LaunchConfiguration("leaf_max"), value_type=int),
             "pose_source": LaunchConfiguration("pose_source"),

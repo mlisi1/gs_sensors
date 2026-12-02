@@ -5,7 +5,6 @@ decisions beyond the default -- mirrors `render/pipeline.py`'s
 """
 from __future__ import annotations
 
-import math
 import time
 from dataclasses import dataclass
 
@@ -20,13 +19,13 @@ from gs_sensor_core.lidar_profiles.schema import LidarProfile
 from gs_sensor_core.models.lidar_checkpoint_loader import RayDropPrior
 from gs_sensor_core.models.lidar_gaussian_model import LidarGaussianModel
 from gs_sensor_core.render.lidar.camera import build_lidar_cameras
-from gs_sensor_core.render.lidar.culling import angular_size_mask_torch, visible_leaf_mask_lidar_torch
+from gs_sensor_core.render.lidar.culling import visible_leaf_mask_lidar_torch
 from gs_sensor_core.render.lidar.pointcloud import pano_to_points
 from gs_sensor_core.render.lidar.rasterizer import render_lidar_panorama
 from gs_sensor_core.render.lidar.refine import RaydropRefineUNet, refine_raydrop
 
 # Positional order matching LidarGaussianModel's raw-tensor fields -- used by
-# _gather_leaf_slices/_append_proxies below, same "raw tuple" convention
+# _gather_leaf_slices below, same "raw tuple" convention
 # gsplat2d_rendering's render/rasterizer.py (the camera-branch equivalent) uses.
 _RAW_FIELDS = (
     "xyz", "raw_opacity", "raw_scaling", "raw_rotation",
@@ -54,24 +53,10 @@ class LidarRasterizer:
     lidar_debug_node.py), same contract as the camera branch's
     `SplatRenderer`.
 
-    `octree_lod`/`lod_ray_pitch_cutoff`: level-of-detail, not visibility
-    culling -- a LiDAR pose's two panoramic passes already cover the full
-    360-degree azimuth, so excluding splats by direction has limited
-    payoff (see `render/lidar/culling.py`'s module docstring). What
-    actually matches this sensor's real bottleneck (tens of thousands of
-    rays vs. a camera's millions of pixels, so most splats are finer
-    detail than any ray can resolve) is merging distant/small splats into
-    precomputed proxies, same mechanism as the camera branch's
-    `octree_lod` (`lod.py`'s `build_leaf_proxies`), just gated by angular
-    size instead of screen-pixel size.
-
-    Known limitation: LOD proxies always render as static (zero velocity,
-    `raw_t=0`) -- `build_leaf_proxies` doesn't compute a merged velocity/
-    temporal-center for a proxy, so combining `dynamic=True` with
-    `octree_lod=True` would silently render proxy regions as non-moving
-    while real (non-proxied) splats move -- `__init__` warns if both are
-    set, since the one real trained model available (`Crosslab_lidar`) is
-    static (`dynamic=False`) and hasn't exercised this combination."""
+    Culling is the vertical-FOV-band broad phase only (see
+    `render/lidar/culling.py`). The angular-size LOD path was removed
+    with gsplat2d-rendering's LOD API (2b2cb9e): it was a net loss at
+    accurate settings, see TODO.md's LiDAR section."""
 
     def __init__(self, model: LidarGaussianModel, raydrop_prior: RayDropPrior,
                  profile: LidarProfile, refine_unet: RaydropRefineUNet | None = None,
@@ -79,8 +64,7 @@ class LidarRasterizer:
                  raydrop_threshold: float = 0.5,
                  range_noise_stddev_m: float = 0.0, intensity_noise_stddev: float = 0.0,
                  octree: Octree | None = None, culling_enabled: bool = True,
-                 culling_margin_deg: float = 5.0,
-                 octree_lod: bool = False, lod_ray_pitch_cutoff: float = 1.0):
+                 culling_margin_deg: float = 5.0):
         """`range_noise_stddev_m`/`intensity_noise_stddev`: synthetic
         per-frame measurement noise -- 0.0 (default) disables each
         independently, same "empty/zero sentinel = off" convention as
@@ -104,49 +88,14 @@ class LidarRasterizer:
         self.range_noise_stddev_m = range_noise_stddev_m
         self.intensity_noise_stddev = intensity_noise_stddev
         self.culling_margin_deg = culling_margin_deg
-        self.octree_lod = octree_lod
-        self.lod_ray_pitch_cutoff = lod_ray_pitch_cutoff
-
-        if dynamic and octree_lod:
-            import warnings
-            warnings.warn(
-                "octree_lod=True with dynamic=True: LOD proxies always render "
-                "as static (build_leaf_proxies doesn't compute a merged "
-                "velocity/raw_t) -- proxy regions won't move while real "
-                "splats do. Untested combination, see LidarRasterizer's "
-                "class docstring.")
 
         self._has_octree = culling_enabled and octree is not None
         self.octree = octree
         self._node_aabbs_gpu = None
         self._node_offsets_gpu = None
-        self._leaf_center_gpu = None
-        self._leaf_radius_gpu = None
-        self._proxy_xyz_gpu = None
-        self._proxy_scale_gpu = None
-        self._proxy_rotation_gpu = None
-        self._proxy_opacity_gpu = None
-        self._proxy_features_dc_gpu = None
         if self._has_octree:
             self._node_aabbs_gpu = torch.from_numpy(octree.node_aabbs).to(device)
             self._node_offsets_gpu = torch.from_numpy(octree.node_offsets).to(device)
-            self._leaf_center_gpu = (self._node_aabbs_gpu[:, :3] + self._node_aabbs_gpu[:, 3:]) * 0.5
-            self._leaf_radius_gpu = (
-                (self._node_aabbs_gpu[:, 3:] - self._node_aabbs_gpu[:, :3]) * 0.5
-            ).amax(dim=-1, keepdim=True)
-            if octree_lod and octree.has_lod:
-                self._proxy_xyz_gpu = torch.from_numpy(octree.proxy_xyz).to(device)
-                self._proxy_scale_gpu = torch.from_numpy(octree.proxy_scale).to(device)
-                self._proxy_rotation_gpu = torch.from_numpy(octree.proxy_rotation).to(device)
-                self._proxy_opacity_gpu = torch.from_numpy(octree.proxy_opacity).to(device)
-                self._proxy_features_dc_gpu = torch.from_numpy(octree.proxy_features_dc).to(device)
-
-        # Ray angular pitch (radians), tighter of the two axes -- see
-        # culling.py's angular_size_mask_torch docstring for why this needs
-        # no near/far range term.
-        h_range_rad = math.radians(profile.hfov[1] - profile.hfov[0])
-        v_range_rad = math.radians(profile.vfov[1] - profile.vfov[0])
-        self._ray_pitch_rad = min(h_range_rad / profile.hw[1], v_range_rad / profile.hw[0])
 
     def _gather_leaf_slices(self, leaf_mask: torch.Tensor) -> dict[str, torch.Tensor]:
         """Same single-index contiguous gather as the camera branch's
@@ -170,68 +119,8 @@ class LidarRasterizer:
         )
         return {name: getattr(model, name)[idx] for name in _RAW_FIELDS}
 
-    def _append_proxies(self, raw: dict[str, torch.Tensor], leaf_coarse: torch.Tensor) -> dict[str, torch.Tensor]:
-        """Concatenates coarse leaves' proxy splats onto the gathered
-        fine-detail raw tensors, converting proxy values (already
-        activated -- see `lod.py`'s `build_leaf_proxies`) back through the
-        inverse of `LidarGaussianModel`'s own activation functions
-        (`logit` for opacity, `log` for scaling) so they round-trip
-        correctly through `get_opacity`/`get_scaling` exactly like a real
-        raw splat would -- this is what lets `render_lidar_panorama` take
-        the resulting `LidarGaussianModel` completely unchanged, no
-        separate proxy-color code path needed (unlike the camera branch's
-        `_colors_with_proxies`, which has to special-case proxy SH
-        evaluation because `GaussianRasterizerWrapper` activates outside
-        the model). `raw_rotation` needs no inverse (`get_rotation`
-        re-normalizes, idempotent on an already-unit quaternion).
-        `features_rest` for proxy rows is zero-padded to the real splats'
-        own K (SH band count) -- zero higher-order SH coefficients make
-        the kernel's SH evaluation correctly reduce to the DC-only term for
-        those rows, the same "proxies render at SH degree 0" behavior the
-        camera branch's proxies have, achieved here via the shared
-        `sh_degree` the kernel call uses for every splat in one invocation
-        rather than a separate color path.
-        `raw_t=0`/`velocity=0` for every proxy row -- see this class's
-        docstring for why (no merged velocity available, static-only)."""
-        proxy_idx = torch.nonzero(leaf_coarse, as_tuple=True)[0]
-        if proxy_idx.numel() == 0:
-            return raw
-        n_proxy = proxy_idx.numel()
-        eps = 1e-4
-        proxy_opacity = self._proxy_opacity_gpu[proxy_idx].clamp(eps, 1.0 - eps)
-        raw_opacity_proxy = torch.logit(proxy_opacity)
-        # self._proxy_scale_gpu is already 3 columns here -- the octree
-        # this rasterizer was built with must have been built via
-        # load_or_build_octree(..., keep_normal_axis=True) (lidar_debug_
-        # node.py's job), matching LidarGaussianModel.raw_scaling's genuine
-        # 3D extent (this kernel is 3D-GS-family, not the camera branch's
-        # 2D surfel one -- see lod.py's build_leaf_proxies docstring for
-        # why the column count differs by kernel). A 2-column proxy_scale
-        # here (an index built for the camera branch instead) would raise
-        # a real shape-mismatch error at the torch.cat below (concatenating
-        # a 2-column proxy against the 3-column gathered-fine-splat
-        # tensor), not silently render wrong -- that's deliberate, see
-        # culling.py's load_or_build_octree docstring.
-        raw_scaling_proxy = torch.log(self._proxy_scale_gpu[proxy_idx].clamp_min(eps))
-        raw_rotation_proxy = self._proxy_rotation_gpu[proxy_idx]
-        features_dc_proxy = self._proxy_features_dc_gpu[proxy_idx]  # [n_proxy, 1, 4], no activation to invert
-        k_rest = raw["features_rest"].shape[1]
-        features_rest_proxy = features_dc_proxy.new_zeros((n_proxy, k_rest, 4))
-        xyz_proxy = self._proxy_xyz_gpu[proxy_idx]
-        zeros_1 = features_dc_proxy.new_zeros((n_proxy, 1))
-        zeros_3 = features_dc_proxy.new_zeros((n_proxy, 3))
-
-        proxy_raw = {
-            "xyz": xyz_proxy, "raw_opacity": raw_opacity_proxy, "raw_scaling": raw_scaling_proxy,
-            "raw_rotation": raw_rotation_proxy, "features_dc": features_dc_proxy,
-            "features_rest": features_rest_proxy, "raw_t": zeros_1, "raw_scaling_t": zeros_1,
-            "velocity": zeros_3,
-        }
-        return {name: torch.cat([raw[name], proxy_raw[name]], dim=0) for name in _RAW_FIELDS}
-
     def _cull_and_gather(self, pose_gs: Pose) -> LidarGaussianModel:
-        """Vertical-FOV-band broad phase -> angular-size LOD split ->
-        gather fine leaves + append coarse leaves' proxies -> a new
+        """Vertical-FOV-band broad phase -> gather visible leaves -> a new
         `LidarGaussianModel` built from the (possibly much smaller)
         result. See `render/lidar/culling.py`'s module docstring for why
         this replaces camera-style frustum culling for a panoramic sensor."""
@@ -244,17 +133,7 @@ class LidarRasterizer:
             self._node_aabbs_gpu, sensor_position, r_w2c_fwd,
             self.profile.vfov[0], self.profile.vfov[1], margin_deg=self.culling_margin_deg)
 
-        leaf_fine, leaf_coarse = leaf_vis, None
-        if self.octree_lod and self._proxy_xyz_gpu is not None:
-            leaf_full_detail = angular_size_mask_torch(
-                self._leaf_center_gpu, self._leaf_radius_gpu, sensor_position,
-                self._ray_pitch_rad, cutoff=self.lod_ray_pitch_cutoff)
-            leaf_coarse = leaf_vis & ~leaf_full_detail
-            leaf_fine = leaf_vis & leaf_full_detail
-
-        raw = self._gather_leaf_slices(leaf_fine)
-        if leaf_coarse is not None:
-            raw = self._append_proxies(raw, leaf_coarse)
+        raw = self._gather_leaf_slices(leaf_vis)
 
         return LidarGaussianModel(
             active_sh_degree=model.active_sh_degree, T=model.T, velocity_decay=model.velocity_decay,

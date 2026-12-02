@@ -48,13 +48,12 @@ class CameraDebugNode(Node):
         # Rasterizer options (gsplat2d-rendering README "Rendering options")
         self.declare_parameter("max_sigma", 0.0)
         self.declare_parameter("near_crossing", False)
+        # k x k supersampling, the anti-shimmer fix (see TODO.md "Rendering
+        # fidelity"); 1 = off.
+        self.declare_parameter("supersample", 2)
 
         # Culling (see gsplat2d_rendering's culling/, render/rasterizer.py)
         self.declare_parameter("culling_enabled", True)
-        self.declare_parameter("culling_narrow_phase", False)
-        self.declare_parameter("culling_margin", 0.0)
-        self.declare_parameter("screen_size_culling", False)
-        self.declare_parameter("screen_size_min_pixels", 1.0)
         self.declare_parameter("build_index", False)
         self.declare_parameter("leaf_max", 5000)
 
@@ -144,12 +143,9 @@ class CameraDebugNode(Node):
             publish_depth=publish_depth,
             octree=octree,
             culling_enabled=culling_enabled,
-            culling_narrow_phase=bool(self.get_parameter("culling_narrow_phase").value),
-            culling_margin=float(self.get_parameter("culling_margin").value),
-            screen_size_culling=bool(self.get_parameter("screen_size_culling").value),
-            screen_size_min_pixels=float(self.get_parameter("screen_size_min_pixels").value),
             max_sigma=float(self.get_parameter("max_sigma").value),
             near_crossing=bool(self.get_parameter("near_crossing").value),
+            supersample=int(self.get_parameter("supersample").value),
         )
 
         # A dedicated group, distinct from the timer's default one, so a

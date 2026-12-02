@@ -47,33 +47,11 @@ def generate_launch_description():
         DeclareLaunchArgument("near_crossing", default_value="false",
                               description="Draw the in-front part of discs crossing the near plane "
                                           "(off = cull them, as the old kernel did)"),
+        DeclareLaunchArgument("supersample", default_value="2",
+                              description="Render k x k sub-samples per pixel and box-average RGB "
+                                          "(anti-shimmer; 1 = off). Depth = nearest sub-sample hit"),
         DeclareLaunchArgument("culling_enabled", default_value="true",
                               description="Octree frustum culling (GPU-native)"),
-        DeclareLaunchArgument("culling_narrow_phase", default_value="false",
-                              description="Exact per-point frustum test on top of the leaf-level "
-                                          "one, restricted to points that already passed it -- "
-                                          "tightens the leaf test's over-inclusion at scene edges. "
-                                          "Measured close to a wash on real (spatially-coherent) "
-                                          "scenes, where octree leaves are already tight -- the "
-                                          "synthetic benchmark that motivated this used uniformly "
-                                          "random points, an AABB-looseness worst case that isn't "
-                                          "representative of trained-scene structure. Off by "
-                                          "default; may still help on sparser/scattered models"),
-        DeclareLaunchArgument("culling_margin", default_value="0.0",
-                              description="Slack added to the narrow-phase frustum test since it "
-                                          "checks splat centers, not their rendered footprint -- "
-                                          "raise from 0 if splats visibly pop at frame edges"),
-        DeclareLaunchArgument("screen_size_culling", default_value="false",
-                              description="Culls candidates whose projected screen footprint is "
-                                          "below screen_size_min_pixels -- a coarse pinhole-"
-                                          "approximation proxy, not the rasterizer's exact "
-                                          "footprint math (see visible_point_mask_screen_size_torch "
-                                          "in gsplat2d_rendering/culling/frustum.py). Off by default; benchmark with "
-                                          "debug:=true enable_profiling:=true (screen_size_cull "
-                                          "stage) before enabling"),
-        DeclareLaunchArgument("screen_size_min_pixels", default_value="1.0",
-                              description="Projected-radius threshold in pixels below which a "
-                                          "splat is culled when screen_size_culling:=true"),
         DeclareLaunchArgument("build_index", default_value="false",
                               description="Build the octree index if no cached one exists yet"),
         DeclareLaunchArgument("leaf_max", default_value="5000",
@@ -123,11 +101,8 @@ def generate_launch_description():
             "surfel_lowpass": LaunchConfiguration("surfel_lowpass"),
             "max_sigma": ParameterValue(LaunchConfiguration("max_sigma"), value_type=float),
             "near_crossing": ParameterValue(LaunchConfiguration("near_crossing"), value_type=bool),
+            "supersample": ParameterValue(LaunchConfiguration("supersample"), value_type=int),
             "culling_enabled": ParameterValue(LaunchConfiguration("culling_enabled"), value_type=bool),
-            "culling_narrow_phase": ParameterValue(LaunchConfiguration("culling_narrow_phase"), value_type=bool),
-            "culling_margin": ParameterValue(LaunchConfiguration("culling_margin"), value_type=float),
-            "screen_size_culling": ParameterValue(LaunchConfiguration("screen_size_culling"), value_type=bool),
-            "screen_size_min_pixels": ParameterValue(LaunchConfiguration("screen_size_min_pixels"), value_type=float),
             "build_index": ParameterValue(LaunchConfiguration("build_index"), value_type=bool),
             "leaf_max": ParameterValue(LaunchConfiguration("leaf_max"), value_type=int),
             "publish_depth": ParameterValue(LaunchConfiguration("publish_depth"), value_type=bool),

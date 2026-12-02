@@ -48,23 +48,13 @@ class LidarDebugNode(Node):
         self.declare_parameter("intensity_noise_stddev", 0.0)   # 0.0 = off, see LidarRasterizer
         self.declare_parameter("opacity_threshold", 0.0)        # 0.0 = off, see LidarGaussianModel.prune_low_opacity_
 
-        # Culling / LOD (see gs_sensor_core/render/lidar/culling.py, lod.py --
-        # LOD, not visibility culling, is the lever that matches this
-        # sensor's actual bottleneck; see LidarRasterizer's class docstring).
-        # Defaults to OFF: measured directly against Crosslab_lidar
-        # (~474K splats, room-scale), the cull+gather machinery's own
-        # per-frame overhead exceeds its savings at conservative settings
-        # (default culling_margin_deg=5.0/lod_ray_pitch_cutoff=1.0 barely
-        # excludes anything at room-scale distances) -- real speedup only
-        # shows up at aggressive lod_ray_pitch_cutoff values that also cost
-        # real accuracy (range_MAE roughly doubles by cutoff=16), so this
-        # isn't a safe "just turn it on" default the way the camera
-        # branch's culling is. Opt in and tune deliberately; see TODO.md's
-        # "LiDAR branch" section for the actual before/after numbers.
+        # Vertical-FOV-band culling (gs_sensor_core/render/lidar/culling.py).
+        # Off by default: on Crosslab_lidar (~474K splats, room-scale) the
+        # cull+gather overhead exceeded its savings, see TODO.md's "LiDAR
+        # branch" section. The angular-size LOD option was removed with
+        # gsplat2d-rendering's LOD API.
         self.declare_parameter("culling_enabled", False)
         self.declare_parameter("culling_margin_deg", 5.0)
-        self.declare_parameter("octree_lod", False)
-        self.declare_parameter("lod_ray_pitch_cutoff", 1.0)
         self.declare_parameter("build_index", False)
         self.declare_parameter("leaf_max", 5000)
 
@@ -116,28 +106,15 @@ class LidarDebugNode(Node):
                 "denser point cloud than the validated pipeline.")
 
         culling_enabled = bool(self.get_parameter("culling_enabled").value)
-        octree_lod = bool(self.get_parameter("octree_lod").value)
         octree = None
         if culling_enabled:
-            # LOD proxies need opacity/scale/rotation/features_dc too, not
-            # just xyz -- only pulled from the model (extra GPU->CPU
-            # copies) when octree_lod is actually requested.
-            # keep_normal_axis=True: this kernel is 3D-GS-family (genuine
-            # 3D extent per splat), not the camera branch's 2D-surfel one
-            # -- see lod.py's build_leaf_proxies docstring. checkpoint_path
-            # stands in for ply_path here purely for cache-file naming
+            # checkpoint_path stands in for ply_path here purely for cache-file naming
             # (index_cache_path isn't actually PLY-specific).
             octree = load_or_build_octree(
                 checkpoint_path,
                 model.get_xyz.detach().cpu().numpy(),
                 leaf_max=self.get_parameter("leaf_max").value,
                 build_index=bool(self.get_parameter("build_index").value),
-                compute_lod=octree_lod,
-                opacity=model.get_opacity.detach().cpu().numpy() if octree_lod else None,
-                scale=model.get_scaling.detach().cpu().numpy() if octree_lod else None,
-                rotation=model.get_rotation.detach().cpu().numpy() if octree_lod else None,
-                features_dc=model.features_dc.detach().cpu().numpy() if octree_lod else None,
-                keep_normal_axis=True,
                 opacity_threshold=opacity_threshold,
             )
             # Required precondition for LidarRasterizer's contiguous-slice
@@ -160,8 +137,6 @@ class LidarDebugNode(Node):
             octree=octree,
             culling_enabled=culling_enabled,
             culling_margin_deg=float(self.get_parameter("culling_margin_deg").value),
-            octree_lod=octree_lod,
-            lod_ray_pitch_cutoff=float(self.get_parameter("lod_ray_pitch_cutoff").value),
         )
 
         # Same rationale as camera_debug_node.py: a dedicated callback group

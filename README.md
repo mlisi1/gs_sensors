@@ -105,6 +105,7 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 | Argument | Default | Meaning |
 |---|---|---|
 | `max_sigma` | `0.0` (off) | Truncate splats at this many std devs instead of their exact `alpha_min` contour. Faster, slightly different image |
+| `supersample` | `2` | Render k×k sub-samples per pixel and box-average RGB: removes shimmer from sub-pixel splats (~+2 ms at 640×480). Depth is the nearest sub-sample that hit, never a mean. `1` = off |
 | `near_crossing` | `false` | Draw the in-front part of discs crossing the near plane. Off culls them, as the old kernel did; each one costs a whole-image footprint |
 
 **Culling** (see `gsplat2d_rendering`'s `culling/`, `render/rasterizer.py`)
@@ -114,10 +115,6 @@ and `depth/image_raw` (`32FC1`, metric meters, if `publish_depth:=true`).
 | `culling_enabled` | `true` | Octree frustum culling (GPU-native) |
 | `build_index` | `false` | Build (and cache) the octree index if none exists yet next to the PLY |
 | `leaf_max` | `5000` | Max splats per octree leaf. Barely matters on the library's benchmarks (1000-2000 is 1-2% faster on a 7M scene, 50000 up to 6% slower) |
-| `culling_narrow_phase` | `false` | **Deprecated by the library** (warns once if on): per-splat frustum refinement on top of the leaf test. Correct, but costs 1-6 ms per frame on real models without saving rasterizer work |
-| `culling_margin` | `0.0` | Slack for `culling_narrow_phase`'s test, since it checks splat centers, not rendered footprint -- raise if splats visibly pop at frame edges |
-| `screen_size_culling` | `false` | **Deprecated by the library** (warns once if on): culls splats whose projected footprint is below `screen_size_min_pixels`. The kernel already rejects tiny splats cheaply, so this only adds time |
-| `screen_size_min_pixels` | `1.0` | Projected-radius threshold in pixels for `screen_size_culling` |
 
 **Camera / pose**
 
@@ -198,15 +195,13 @@ in the LiDAR's own frame -- see `CLAUDE.md` for why no world-frame reprojection 
 | `refine_unet_path` | `""` (off) | Path to `ckpt/refine.pth`. Off publishes the raw kernel raydrop mask -- GS-LiDAR's own eval never runs without this stage |
 | `lidar_profile` | *(required)* | Path to a `lidar_profiles/*.yaml` -- `vfov`/`hfov`/`hw` must match what the checkpoint actually trained at, see `gs_sensor_core/lidar_profiles/schema.py` |
 | `gs_frame_transform` | `""` (identity) | Path to a `gs_T_world` JSON, same format as the camera branch's |
-| `opacity_threshold` | `0.0` (off) | Permanently drops splats at/under this activated opacity at load time -- a real, unconditional win unlike the culling/LOD knobs below: `0.01` removes ~2% of `Crosslab_lidar`'s splats (already contributing nothing) for a real ~38-60% render-time reduction with bit-identical QA metrics. **Don't reuse the camera branch's own `0.05` default without checking** -- for this checkpoint it costs a real ~20-30% `range_MAE` increase, see `TODO.md` |
+| `opacity_threshold` | `0.0` (off) | Permanently drops splats at/under this activated opacity at load time -- a real, unconditional win unlike the culling knob below: `0.01` removes ~2% of `Crosslab_lidar`'s splats (already contributing nothing) for a real ~38-60% render-time reduction with bit-identical QA metrics. **Don't reuse the camera branch's own `0.05` default without checking** -- for this checkpoint it costs a real ~20-30% `range_MAE` increase, see `TODO.md` |
 | `dynamic` | `false` | Apply GS-LiDAR's time-varying opacity/prefilter gate (`pipe.dynamic`). Off matches every trained model available so far |
 | `raydrop_threshold` | `0.5` | Raydrop probability above which a range reading is dropped before publishing |
 | `range_noise_stddev_m` | `0.0` (off) | Synthetic per-frame Gaussian noise stddev added to each valid range reading, in meters, before unprojection -- radial (matches how real accuracy specs like a VLP-16's "+/-3cm" are quoted), not isotropic 3D jitter. The trained field is otherwise smooth/deterministic; see `gs_sensor_core/render/lidar/pipeline.py`'s `LidarRasterizer` docstring |
 | `intensity_noise_stddev` | `0.0` (off) | Synthetic per-frame Gaussian noise stddev added to each point's intensity ([0,1]) |
-| `culling_enabled` | `false` | Octree-based vertical-FOV-band broad phase + LOD -- **not** camera-style frustum culling (a panoramic pose already covers the full 360° azimuth). Defaults off: measured as a net *loss* at conservative settings on the real test model (cull+gather overhead isn't paid for by how little a room-scale capture excludes) -- real speedup only shows up at aggressive `lod_ray_pitch_cutoff` values that cost real accuracy. See `TODO.md`'s "LiDAR branch" section before enabling. Has no effect until `build_index:=true` is run at least once regardless |
+| `culling_enabled` | `false` | Octree-based vertical-FOV-band broad phase -- **not** camera-style frustum culling (a panoramic pose already covers the full 360° azimuth). Defaults off: measured as a net *loss* at conservative settings on the real test model (cull+gather overhead isn't paid for by how little a room-scale capture excludes). The angular-size LOD option that went with it was removed together with the library's LOD API. See `TODO.md`'s "LiDAR branch" section before enabling. Has no effect until `build_index:=true` is run at least once regardless |
 | `culling_margin_deg` | `5.0` | Conservative buffer added to the vertical-FOV-band broad-phase test, degrees |
-| `octree_lod` | `false` | Merge distant/angularly-small octree leaves into precomputed proxies -- the lever that actually matches this sensor's bottleneck, see `gs_sensor_core/render/lidar/pipeline.py`'s `LidarRasterizer` docstring |
-| `lod_ray_pitch_cutoff` | `1.0` | A leaf uses its LOD proxy when its angular size (as seen from the sensor) is below this many ray-widths |
 | `build_index` | `false` | Build (and cache under `<checkpoint_dir>/.gsplat2d_rendering/`) the octree index if none exists yet -- one-time cost |
 | `leaf_max` | `5000` | Max points per octree leaf |
 | `pose_source` | `ground_truth` | `ground_truth` (Gazebo bridge `PoseStamped`) or `tf` |
@@ -246,10 +241,9 @@ toolchain note in Setup and `TODO.md`.
   independent of RViz/rqt/ROS transport. If that window is smooth while RViz isn't, the
   problem is downstream of this node, not in it.
 
-The culling knobs above (`culling_narrow_phase`, `screen_size_culling`)
-are all real, tested mechanisms, but none of them measured as a clear win on this project's
-own real test model -- see `TODO.md`'s "Rendering performance" section for the actual
-numbers and why. The two changes that *did* measure as clear, unconditional wins aren't
+The per-splat culling knobs this node used to expose (narrow-phase frustum test,
+screen-size culling) were removed: the library deprecated them since they cost time without
+saving rasterizer work. The two changes that *did* measure as clear, unconditional wins aren't
 flags at all: gathering raw tensors by contiguous octree-leaf slices, and genuine (not
 round-tripped) float16 storage at `compression_level >= 1`. The gsplat2d-rendering update
 that replaced the Inria kernel with the library's own rasterizer reports 2.7-3.6x faster

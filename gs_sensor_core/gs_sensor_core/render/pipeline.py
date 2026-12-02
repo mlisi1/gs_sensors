@@ -50,23 +50,21 @@ class CameraRasterizer:
     def __init__(self, model: GaussianModel, profile: CameraProfile,
                  gs_scale: float = 1.0, publish_depth: bool = True, device: str = "cuda",
                  octree: Octree | None = None, culling_enabled: bool = True,
-                 culling_narrow_phase: bool = False, culling_margin: float = 0.0,
-                 screen_size_culling: bool = False, screen_size_min_pixels: float = 1.0,
-                 max_sigma: float = 0.0, near_crossing: bool = False):
-        """max_sigma/near_crossing are the library rasterizer's
+                 max_sigma: float = 0.0, near_crossing: bool = False, supersample: int = 1):
+        """max_sigma/near_crossing/supersample are the library Renderer's
         own options, passed straight through (see gsplat2d-rendering's
         README "Rendering options"). All off by default, matching the
-        library."""
+        library. `supersample=k` renders k*W x k*H and box-averages RGB
+        back (the fix for shimmer from point-sampled sub-pixel splats);
+        depth is the nearest sub-sample that hit something, never a mean,
+        so depth edges get no in-between "flying pixels"."""
         self.profile = profile
         self.gs_scale = gs_scale
         self.publish_depth = publish_depth
         self.device = device
         self._renderer = Renderer(
             model, device=device, with_depth=publish_depth, octree=octree, culling_enabled=culling_enabled,
-            culling_narrow_phase=culling_narrow_phase,
-            culling_margin=culling_margin, screen_size_culling=screen_size_culling,
-            screen_size_min_pixels=screen_size_min_pixels,
-            max_sigma=max_sigma, near_crossing=near_crossing)
+            max_sigma=max_sigma, near_crossing=near_crossing, supersample=supersample)
 
     def render(self, pose_gs: Pose, profile: bool = False) -> RenderResult:
         """`pose_gs` must already be in GS-training space (see frames.py) and

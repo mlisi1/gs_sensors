@@ -1,5 +1,5 @@
-"""LiDAR-specific broad-phase visibility/LOD tests, built on the same
-generic octree the camera branch uses (`gsplat2d_rendering.culling.Octree`/
+"""LiDAR-specific broad-phase visibility test, built on the same generic
+octree the camera branch uses (`gsplat2d_rendering.culling.Octree`/
 `build_octree`/`load_or_build_octree` -- imported here, not duplicated).
 
 A camera-style frustum test doesn't apply: a LiDAR pose's two panoramic
@@ -7,13 +7,9 @@ passes (`render/lidar/camera.py`) together already cover the full
 360-degree azimuth, so excluding splats *by direction* has limited payoff
 -- the only genuinely "invisible" region is outside the (narrow) vertical
 FOV band, tested by `visible_leaf_mask_lidar_torch` below. The dominant
-rendering cost instead comes from splat *count*: at this sensor's actual
-resolution (tens of thousands of rays per frame, vs. a camera's millions of
-pixels), most splats subtend an angle far smaller than a single ray's own
-angular pitch -- redundant detail the sensor can't resolve, not something
-invisible. `angular_size_mask_torch` is the level-of-detail decision that
-addresses that (paired with `gsplat2d_rendering.lod.build_leaf_proxies`,
-which is already fully generic and needs no LiDAR-specific version).
+cost is splat *count* (most splats are finer than one ray's angular
+pitch); the angular-size LOD that targeted it was removed together with
+gsplat2d-rendering's LOD API, see TODO.md's LiDAR section.
 """
 from __future__ import annotations
 
@@ -71,35 +67,3 @@ def visible_leaf_mask_lidar_torch(node_aabbs, sensor_position, r_w2c,
     leaf_elev_max = elevation_deg.amax(dim=1)  # [L]
 
     return (leaf_elev_max >= vfov_min_deg - margin_deg) & (leaf_elev_min <= vfov_max_deg + margin_deg)
-
-
-def angular_size_mask_torch(leaf_center, leaf_radius, sensor_position,
-                             ray_angular_pitch_rad: float, cutoff: float = 1.0):
-    """LOD decision: `True` (keep full per-splat detail) if a leaf's
-    angular size, as seen from `sensor_position`, is at least
-    `cutoff * ray_angular_pitch_rad`; `False` (use its precomputed LOD
-    proxy instead, see `lod.py`'s `build_leaf_proxies`) if the leaf is
-    smaller than the sensor's own per-ray angular resolution can usefully
-    tell apart from its neighbors.
-
-    Small-angle approximation (`angular_size_rad ~= leaf_radius /
-    distance`) -- same style as `culling.py`'s
-    `visible_point_mask_screen_size_torch` pinhole approximation for the
-    camera branch, just angular instead of pixel-projected. Deliberately
-    has no near/far range term: unlike range-based culling (which would
-    need to replicate the vendored kernel's own `near_n`/`far_n` CUDA
-    constants in Python, a vendored-internals duplication risk not worth
-    taking here), angular size shrinks with distance on its own, so nearby
-    content naturally stays fine-detail without a separate check.
-
-    `leaf_center`: [L, 3]. `leaf_radius`: [L, 1] (half the leaf's AABB
-    diagonal, same convention `GaussianRasterizerWrapper.__init__` already
-    computes for the camera branch's own LOD). `ray_angular_pitch_rad`: the
-    sensor's own per-ray angular pitch (radians), the tighter of its
-    horizontal/vertical resolution -- computed by the caller from
-    `LidarProfile.hfov`/`vfov`/`hw`, not this function's concern."""
-    import torch
-
-    dist = torch.norm(leaf_center - sensor_position.unsqueeze(0), dim=-1).clamp_min(1e-6)
-    angular_size_rad = leaf_radius.squeeze(-1) / dist
-    return angular_size_rad >= (cutoff * ray_angular_pitch_rad)
