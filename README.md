@@ -198,7 +198,7 @@ rgb_noise:            # shot + read noise in linear light: variance = shot * I +
 values (not measured on that unit), so its depth is noisy by default:
 ~3.6 mm RMS at 1 m, ~14 mm at 2 m, ~9 cm at 5 m. It has no `rgb_noise`,
 since no measured values exist for its colour sensor. Cost at 640x480:
-~2.7 ms per frame for depth noise, ~0.3 ms for RGB noise.
+~0.5 ms per frame for depth noise, ~0.3 ms for RGB noise (both on the GPU).
 
 ## Gazebo plugin: `gs_sensors_gz` (phase 2, camera)
 
@@ -314,13 +314,14 @@ Measured on the 7.19M-splat test model, D435 profile (640x480, `supersample`
 | Cameras | `sync`, cap 1.0 | `async`, cap 1.0 | `sync`, uncapped | `async`, uncapped |
 |---|---|---|---|---|
 | 0 | RTF 1.00 | | RTF 82 | |
-| 1 | RTF 0.74, 22 fps | RTF 1.00, 30 fps, 0 dropped | RTF 3.5, 104 fps | RTF 88, frames ~1 s late |
-| 3 | RTF 0.45, 14 fps | RTF 1.00, 20-23 fps | RTF 0.89, 27 fps | RTF 79, frames ~2.8 s late |
+| 1 | RTF 0.84, 25 fps | RTF 1.00, 30 fps, 0 dropped | RTF 3.9, 119 fps | RTF 80, frames ~0.6 s late |
+| 3 | RTF 0.65, 20 fps | RTF 1.00, 30 fps, 0 dropped | RTF 1.6, 48 fps | RTF 74, frames ~1.2 s late |
 
-So: real-time runs (teleop, Nav2 in real time) get async and full speed; use
-`<timing>sync</timing>` for reproducible experiments; uncapped runs get sync
-automatically. Several cameras render one after another on one GPU stream,
-so three D435s at 30 Hz don't fit in 33 ms here. With async, a warning fires
+A render takes ~5-6 ms per camera here. So: real-time runs (teleop, Nav2 in
+real time) get async and full speed; use `<timing>sync</timing>` for
+reproducible experiments; uncapped runs get sync automatically. Several
+cameras render one after another on one GPU stream; three D435s at 30 Hz
+fit in 33 ms here, more (or bigger images) may not. With async, a warning fires
 whenever a camera drops more than 5% of its frames over 5 s. In any mode, a
 warning fires when a single render takes longer than the frame period.
 

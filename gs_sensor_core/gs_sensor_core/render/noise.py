@@ -25,8 +25,11 @@ RGB: shot + read noise in linear light, variance = shot * I + read^2. It is
 applied in sRGB space to first order: the per-value std in linear light
 times the slope of the sRGB curve, looked up per uint8 value.
 
-Random numbers come from a torch generator on `device` (the GPU by
-default): drawing ~1M normals with numpy costs ~7 ms per frame.
+Everything runs in torch on `device` (the GPU by default), random numbers
+from a per-camera torch generator: in numpy, drawing ~1M normals cost
+~7 ms per frame and the occlusion scan ~3.5 ms at 640x480. The depth math
+is the same float32 / float64 arithmetic as the numpy version it replaced,
+in the same order (bit-identical output for the same seed).
 """
 from __future__ import annotations
 
@@ -46,17 +49,23 @@ def _srgb_slope(lin: np.ndarray) -> np.ndarray:
     return np.where(lin <= 0.0031308, 12.92, 1.055 / 2.4 * lin ** (1 / 2.4 - 1))
 
 
-def stereo_occlusion_mask(depth: np.ndarray, fx: float, baseline_m: float) -> np.ndarray:
+def _over(numerator: float, t: torch.Tensor) -> torch.Tensor:
+    """numerator / t, correctly rounded like numpy: torch's `scalar / tensor`
+    multiplies by a reciprocal and is 1 ulp off for ~25% of values."""
+    return torch.tensor(numerator, dtype=t.dtype, device=t.device) / t
+
+
+def stereo_occlusion_mask(depth: torch.Tensor, fx: float, baseline_m: float) -> torch.Tensor:
     """True where a second imager `baseline_m` to the right can't see the
-    pixel. `depth` in meters, 0 = no hit (treated as infinitely far: it
-    never hides anything, and can't be seen behind anything)."""
+    pixel. `depth`: (H, W) float32 metres, 0 = no hit (treated as infinitely
+    far: it never hides anything, and can't be seen behind anything)."""
     h, w = depth.shape
-    with np.errstate(divide="ignore"):
-        disp = np.where(depth > 0, fx * baseline_m / depth, 0.0)
-    x2 = np.arange(w, dtype=np.float64)[None, :] - disp
+    # float32 disparity, float64 positions (the numpy original's promotion).
+    disp = torch.where(depth > 0, _over(fx * baseline_m, depth), 0.0)
+    x2 = torch.arange(w, dtype=torch.float64, device=depth.device)[None, :] - disp.double()
     # Smallest x2 among the pixels strictly to the right of each pixel.
-    right_min = np.minimum.accumulate(x2[:, ::-1], axis=1)[:, ::-1]
-    right_min = np.concatenate([right_min[:, 1:], np.full((h, 1), np.inf)], axis=1)
+    right_min = torch.cummin(x2.flip(1), dim=1).values.flip(1)
+    right_min = torch.cat([right_min[:, 1:], right_min.new_full((h, 1), float("inf"))], dim=1)
     return (right_min <= x2) | (x2 < -0.5)
 
 
@@ -95,16 +104,18 @@ class SensorNoise:
 
     def _apply_depth(self, depth: np.ndarray) -> np.ndarray:
         cfg = self.depth
-        valid = depth > 0
+        d = torch.from_numpy(np.ascontiguousarray(depth, dtype=np.float32)).to(self.device)
+        valid = d > 0
         if cfg.occlusion:
-            valid &= ~stereo_occlusion_mask(depth, self.fx, cfg.baseline_m)
+            valid &= ~stereo_occlusion_mask(d, self.fx, cfg.baseline_m)
         fb = cfg.focal_px * cfg.baseline_m
-        out = np.zeros_like(depth)
-        disp = fb / depth[valid] + cfg.subpixel_rms * self._randn(int(valid.sum())).cpu().numpy()
-        z = np.where(disp > 0, fb / np.maximum(disp, 1e-12), 0.0).astype(depth.dtype)
+        out = torch.zeros_like(d)
+        dv = d[valid]
+        disp = _over(fb, dv) + cfg.subpixel_rms * self._randn(dv.shape[0])
+        z = torch.where(disp > 0, _over(fb, disp.clamp_min(1e-12)), 0.0)
         if cfg.min_depth_m > 0:
             z[z < cfg.min_depth_m] = 0
         if cfg.max_depth_m > 0:
             z[z > cfg.max_depth_m] = 0
         out[valid] = z
-        return out
+        return out.cpu().numpy()
