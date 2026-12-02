@@ -12,6 +12,7 @@ limitations.
 - `gs_sensor_core/` -- plain pip package, the rendering core (zero ROS/Gazebo imports).
 - `gs_sensors_ros/` -- the ROS 2 (ament_python) debug nodes (camera + LiDAR).
 - `config/camera_profiles/`, `config/lidar_profiles/` -- data-only sensor intrinsics/rate.
+- `config/gs_frame_transforms/` -- world <-> model training frame transforms for the test models.
 - `scripts/validate_lidar.py` -- LiDAR branch vs. real ground truth.
 - `test_env/test_package/` -- Gazebo-free ROS 2 test harness (see "Testing without Gazebo" below).
 - `test_env/docker/` -- CUDA 12.8+ container for the LiDAR kernel (see "LiDAR CUDA kernel: Docker" below).
@@ -85,7 +86,8 @@ multi-camera rig, include this launch file multiple times with different
 `camera_name` (becomes the node's ROS namespace).
 
 Publishes, under the node's namespace: `image_raw` (`rgb8`), `camera_info`,
-and `depth/image_raw` (`32FC1` metric meters or `16UC1` millimetres, per the profile's `depth_encoding` -- `16UC1` for the D435; if `publish_depth:=true`).
+`depth/camera_info` (the same message, where image_transport consumers such as
+`depth_image_proc` look for it) and `depth/image_raw` (`32FC1` metric meters or `16UC1` millimetres, per the profile's `depth_encoding` -- `16UC1` for the D435; if `publish_depth:=true`).
 
 ### Launch arguments
 
@@ -340,6 +342,78 @@ and the model's memory is released with the last one.
 
 ### To ROS 2
 
+The plugin itself publishes gz-transport only. Three ways to get to ROS:
+
+**The launch file** (recommended to start with). `gs_sensors_ros`'s
+`gz_camera.launch.py` builds a world around your model, starts gz-sim, and
+bridges everything with the phase-1 node's topic names, so the same RViz /
+Nav2 / perception configs work on both:
+
+```bash
+ros2 launch gs_sensors_ros gz_camera.launch.py \
+    model:=test_data/Crosslab_full \
+    camera_profile:=config/camera_profiles/realsense_d435.yaml \
+    gs_frame_transform:=config/gs_frame_transforms/crosslab_full.json
+# drive it
+ros2 run teleop_twist_keyboard teleop_twist_keyboard
+```
+
+The world (`gs_sensors_ros/worlds/gs_robot.sdf.in`, a template) is a flat
+floor and a small diff-drive robot (`robot`) with a `gs_camera` on a 1.3 m
+mast. The floor is only for physics: the camera never sees it, the splat
+model does all the pixels, so put the world's `z = 0` on the model's floor
+with `gs_frame_transform` (below), or the robot drives through or above it.
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `model` | (required) | `.ply` or training output directory |
+| `camera_profile` | (required) | Camera profile YAML |
+| `gs_frame_transform` | (identity) | World -> model frame JSON |
+| `camera_name` | `camera` | ROS namespace of the camera topics |
+| `world_template` | `worlds/gs_robot.sdf.in` | Your own template (keep its `@...@` fields and names) |
+| `robot_pose` | `0 0 0 0 0 0` | Start pose, `x y z roll pitch yaw` |
+| `timing`, `supersample`, `sensor_noise`, `debug` | `auto`, `2`, `true`, `false` | The `<gz:gs_camera>` elements |
+| `real_time_factor` | `1.0` | World RTF cap; `0` = as fast as possible (`timing` auto then picks sync) |
+| `gui` | `false` | Gazebo GUI (shows the floor and robot, not the splats) |
+
+ROS side, all on sim time (`/clock` is bridged):
+
+| Topic | Type | |
+|---|---|---|
+| `/<camera_name>/image_raw` | `Image` `rgb8` | |
+| `/<camera_name>/depth/image_raw` | `Image` `16UC1` / `32FC1` | Per the profile |
+| `/<camera_name>/camera_info`, `/<camera_name>/depth/camera_info` | `CameraInfo` | Same message, twice |
+| `/tf` | | `gs_world -> robot -> robot/chassis -> robot/chassis/camera -> <profile frame_id>` |
+| `/cmd_vel` (in), `/odom` | `Twist`, `Odometry` | Diff-drive; `/odom`'s frames are `odom -> robot/chassis` |
+
+The last TF hop is a static transform (the Gazebo sensor frame -> optical
+frame rotation, the one the plugin applies). Images are stamped with the
+sim time the frame is due at, and the bridged pose TF comes from the same
+sim clock, so a TF lookup at an image's stamp gives the pose it was rendered
+at (in `async` mode too: the pose is captured when the frame is due).
+
+**Depth encoding.** `ros_gz_bridge` labels 16-bit depth `mono16`, not
+`16UC1`; same bytes (uint16 mm). `depth_image_proc` accepts both, other
+consumers may not, so the launch file runs a small `depth_relabel` node
+(`depth/image_gz` -> `depth/image_raw`, `mono16` -> `16UC1`) that also
+republishes `camera_info` as `depth/camera_info`. That second topic matters:
+image_transport subscribers look for the camera_info next to the image, so
+`depth_image_proc` waits forever on `depth/camera_info` otherwise. Point
+cloud:
+
+```bash
+ros2 run depth_image_proc point_cloud_xyz_node --ros-args -p use_sim_time:=true \
+    -r image_rect:=/camera/depth/image_raw -r camera_info:=/camera/depth/camera_info \
+    -r points:=/camera/points
+```
+
+With a distorted profile, rectify RGB with `image_proc`'s `rectify_node`
+(`-r image:=/camera/image_raw -r camera_info:=/camera/camera_info`). Depth
+is rendered with the same lens (it is one camera, unlike a real D435's
+separate depth imager), so `point_cloud_xyz_node` expects it rectified too.
+
+**Your own world.** Bridge by hand; this is what the launch file does:
+
 ```bash
 ros2 run ros_gz_bridge parameter_bridge \
     /front_cam/image@sensor_msgs/msg/Image[gz.msgs.Image \
@@ -348,10 +422,21 @@ ros2 run ros_gz_bridge parameter_bridge \
     /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
 ```
 
-Known gap (phase-2 milestone 5): `ros_gz_bridge` labels `L_INT16` depth as
-`mono16`, not `16UC1`. The bytes are the same (uint16 mm), but
-`depth_image_proc` and other consumers check the encoding string. A launch
-file, bridge config and example world come with milestone 5.
+plus the robot's TF (a `gz-sim-pose-publisher-system` with
+`publish_model_pose`, bridged as `tf2_msgs/msg/TFMessage[gz.msgs.Pose_V`),
+a static transform from the sensor's frame to the profile's optical
+`frame_id` (`--roll -1.5708 --yaw -1.5708`), and `depth_relabel` if you
+want `16UC1`.
+
+**World <-> model frame.** `config/gs_frame_transforms/crosslab_full.json`
+was fitted for the Crosslab test model: its training frame has -z up, so
+the transform puts world `z = 0` on a plane fitted to the model's floor
+(world z up along the floor normal, x along the model's x projected on the
+floor). Scale is 1, i.e. the model is taken as metric: the training cameras
+then sit 1.43-1.47 m above the floor, a plausible handheld height, but no
+real measurement backs it. For another model do the same: fit the floor,
+and take the scale from a known distance (`docs/coordinate_frames.md` has
+the JSON format).
 
 ### Dev test world
 

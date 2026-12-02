@@ -148,6 +148,11 @@ class CameraDebugNode(Node):
         self._depth_pub = (
             self.create_publisher(Image, "depth/image_raw", 10) if options.publish_depth else None
         )
+        # image_transport consumers (depth_image_proc) look for the
+        # camera_info next to the image; the depth comes from the same camera.
+        self._depth_info_pub = (
+            self.create_publisher(CameraInfo, "depth/camera_info", 10) if options.publish_depth else None
+        )
 
         self._period_s = 1.0 / self.profile.update_rate
         self._first_pose_seen = False
@@ -218,10 +223,12 @@ class CameraDebugNode(Node):
         header.stamp = publish_stamp.to_msg()
         header.frame_id = self.profile.frame_id
 
+        info = profile_to_camera_info(self.profile, header)
         self._image_pub.publish(rgb_to_image_msg(rgb, header))
-        self._info_pub.publish(profile_to_camera_info(self.profile, header))
+        self._info_pub.publish(info)
         if self._depth_pub is not None and depth is not None:
             self._depth_pub.publish(depth_to_image_msg(depth, header, self.sensor.depth_encoding))
+            self._depth_info_pub.publish(info)
 
 
 def main(args=None):

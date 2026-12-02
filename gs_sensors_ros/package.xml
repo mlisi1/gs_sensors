@@ -17,6 +17,7 @@
   <depend>tf2_ros</depend>
   <depend>python3-opencv</depend>
   <exec_depend>ros_gz_bridge</exec_depend>
+  <exec_depend>gs_sensors_gz</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
 

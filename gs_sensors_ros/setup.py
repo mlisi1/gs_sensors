@@ -13,6 +13,7 @@ setup(
         ("share/ament_index/resource_index/packages", ["resource/" + package_name]),
         ("share/" + package_name, ["package.xml"]),
         (os.path.join("share", package_name, "launch"), glob("launch/*.launch.py")),
+        (os.path.join("share", package_name, "worlds"), glob("worlds/*.sdf.in")),
     ],
     install_requires=["setuptools", "gs_sensor_core"],
     zip_safe=True,
@@ -25,6 +26,7 @@ setup(
         "console_scripts": [
             "camera_debug_node = gs_sensors_ros.camera_debug_node:main",
             "lidar_debug_node = gs_sensors_ros.lidar_debug_node:main",
+            "depth_relabel = gs_sensors_ros.depth_relabel:main",
         ],
     },
 )
