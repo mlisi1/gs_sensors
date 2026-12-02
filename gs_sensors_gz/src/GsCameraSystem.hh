@@ -19,6 +19,9 @@ class GsCameraSystem : public gz::sim::System,
                        public gz::sim::ISystemReset
 {
 public:
+  /// \brief Destroys the sensors, then returns the GIL to gz-sim's thread.
+  ~GsCameraSystem() override;
+
   /// \brief Create sensors for new gs_camera entities.
   void PreUpdate(const gz::sim::UpdateInfo &_info,
                  gz::sim::EntityComponentManager &_ecm) override;

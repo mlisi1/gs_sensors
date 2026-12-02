@@ -1,5 +1,8 @@
 #include "GsCameraSensor.hh"
 
+#include <iomanip>
+#include <sstream>
+
 #include <gz/common/Console.hh>
 #include <gz/msgs/camera_info.pb.h>
 #include <gz/msgs/image.pb.h>
@@ -104,17 +107,65 @@ bool GsCameraSensor::Load(const sdf::Sensor &_sdf)
   return true;
 }
 
+GsCameraSensor::~GsCameraSensor()
+{
+  // Join the worker before the backend and publishers it uses go away.
+  this->worker.reset();
+}
+
 void GsCameraSensor::SetWorldPose(const gz::math::Pose3d &_pose)
 {
   this->worldPose = _pose;
 }
 
-bool GsCameraSensor::Update(const std::chrono::steady_clock::duration &_now)
+void GsCameraSensor::SetSimTime(const Duration &_now)
+{
+  this->latestSimNs.store(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(_now).count(),
+      std::memory_order_relaxed);
+}
+
+void GsCameraSensor::WarmUp()
 {
   const gz::math::Pose3d opticalPose = OpticalWorldPose(this->worldPose);
-  if (!this->backend->Render(opticalPose, this->frame))
-    return false;
+  std::ostringstream times;
+  for (int i = 0; i < 2; ++i)
+  {
+    const auto t0 = WallClock::now();
+    if (!this->backend->Render(opticalPose, this->frame))
+      return;
+    times << (i ? ", " : "") << std::fixed << std::setprecision(1)
+          << std::chrono::duration<double, std::milli>(
+                 WallClock::now() - t0).count() << " ms";
+  }
+  gzmsg << "gs_camera sensor [" << this->Name() << "] warm-up renders: "
+        << times.str() << ".\n";
+}
 
+bool GsCameraSensor::Update(const Duration &_now)
+{
+  const gz::math::Pose3d opticalPose = OpticalWorldPose(this->worldPose);
+  const auto due = WallClock::now();
+  if (this->config.timing == TimingMode::kSync)
+    return this->RenderAndPublish(opticalPose, _now, due);
+
+  if (!this->worker)
+    this->worker = std::make_unique<RenderWorker>();
+  // Pose and stamp are this step's snapshot; the frame lands later.
+  if (!this->worker->TrySubmit([this, opticalPose, _now, due]
+      { this->RenderAndPublish(opticalPose, _now, due); }))
+  {
+    this->dropped.fetch_add(1, std::memory_order_relaxed);
+  }
+  return true;
+}
+
+bool GsCameraSensor::RenderAndPublish(const gz::math::Pose3d &_opticalPose,
+                                      const Duration &_now,
+                                      WallClock::time_point _due)
+{
+  if (!this->backend->Render(_opticalPose, this->frame))
+    return false;
   gz::msgs::Header header;
   *header.mutable_stamp() = gz::msgs::Convert(_now);
   SetHeaderFrameId(&header, this->opticalFrameId);
@@ -155,10 +206,59 @@ bool GsCameraSensor::Update(const std::chrono::steady_clock::duration &_now)
     *poseMsg.mutable_header()->mutable_stamp() = header.stamp();
     SetHeaderFrameId(poseMsg.mutable_header(), "world");
     poseMsg.set_name(this->Name());
-    gz::msgs::Set(&poseMsg, opticalPose);
+    gz::msgs::Set(&poseMsg, _opticalPose);
     this->opticalPosePub.Publish(poseMsg);
   }
+
+  this->ReportTiming(_now,
+      std::chrono::duration<double>(WallClock::now() - _due).count(), _due);
   return true;
+}
+
+void GsCameraSensor::ReportTiming(const Duration &_stamp,
+                                  double _updateSeconds,
+                                  WallClock::time_point _due)
+{
+  const double periodMs = 1000.0 / this->UpdateRate();
+  const double renderMs = this->frame.renderSeconds * 1000.0;
+  const auto now = WallClock::now();
+  const bool async = this->config.timing == TimingMode::kAsync;
+
+  // Always on, like the phase-1 node: the one number that says the
+  // camera can't keep its rate in real time.
+  if (renderMs > periodMs && now - this->lastBudgetWarning > std::chrono::seconds(5))
+  {
+    this->lastBudgetWarning = now;
+    gzwarn << "gs_camera sensor [" << this->Name() << "]: render took "
+           << std::fixed << std::setprecision(1) << renderMs
+           << " ms, over the " << periodMs << " ms budget at "
+           << this->UpdateRate() << " Hz; "
+           << (async ? "frames will be dropped."
+                     : "the simulation runs slower than real time.")
+           << "\n";
+  }
+
+  if (!this->config.debug || now - this->lastDebugLog < std::chrono::seconds(1))
+    return;
+  this->lastDebugLog = now;
+  std::ostringstream msg;
+  msg << std::fixed << std::setprecision(1) << "gs_camera sensor ["
+      << this->Name() << "]: rendered " << this->frame.numRendered << " / "
+      << this->backend->TotalSplats() << " splats in " << renderMs
+      << " ms (update " << _updateSeconds * 1000.0 << " ms)";
+  if (async)
+  {
+    const auto stampNs =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(_stamp).count();
+    const double simLagMs =
+        (this->latestSimNs.load(std::memory_order_relaxed) - stampNs) / 1e6;
+    msg << ", latency " << std::chrono::duration<double, std::milli>(
+               now - _due).count()
+        << " ms wall / " << simLagMs << " ms sim, dropped "
+        << this->dropped.exchange(0, std::memory_order_relaxed)
+        << " frames in the last second";
+  }
+  gzmsg << msg.str() << ".\n";
 }
 
 }  // namespace gs_sensors_gz

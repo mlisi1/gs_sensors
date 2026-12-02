@@ -16,7 +16,7 @@ enum class TimingMode
   /// Render inside PostUpdate; the step waits. Deterministic.
   kSync,
   /// Render on a worker thread, stamped with the step's sim time.
-  /// Physics never waits. (Milestone 4, not implemented yet.)
+  /// Physics never waits; a frame due while one renders is dropped.
   kAsync,
 };
 
@@ -38,7 +38,7 @@ struct GsCameraConfig
   /// "16UC1" or "32FC1"; empty = the profile's depth_encoding.
   std::string depthEncoding;
   TimingMode timing{TimingMode::kSync};
-  /// Publish debug output (<topic>/optical_pose; timing logs later).
+  /// Debug output: <topic>/optical_pose and a timing log once a second.
   bool debug{false};
 };
 

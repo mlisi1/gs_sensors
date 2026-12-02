@@ -23,6 +23,8 @@ public:
 
   const CameraModel &Camera() const override { return this->camera; }
 
+  uint64_t TotalSplats() const override { return this->totalSplats; }
+
   bool Render(const gz::math::Pose3d &_opticalWorldPose,
               GsFrame &_frame) override;
 
@@ -32,6 +34,7 @@ private:
   struct Impl;
   std::unique_ptr<Impl> impl;
   CameraModel camera;
+  uint64_t totalSplats{0};
   std::string sensorName;
 };
 }  // namespace gs_sensors_gz

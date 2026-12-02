@@ -26,7 +26,7 @@ find_package(sdformat REQUIRED)
 # gs_sensor_core (the same Python the phase-1 node runs).
 find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Embed)
 find_package(pybind11 2.6 REQUIRED CONFIG)
-# The runtime re-opens libpython RTLD_GLOBAL by its soname (PythonRuntime.cc).
+# The runtime re-opens libpython RTLD_GLOBAL by its soname (PythonThread.cc).
 get_filename_component(_libpython_real "${Python_LIBRARIES}" REALPATH)
 get_filename_component(_libpython_name "${_libpython_real}" NAME)
 
@@ -38,7 +38,7 @@ add_library(${PROJECT_NAME} SHARED
   src/GsCameraSensor.cc
   src/GsCameraSystem.cc
   src/PythonBackend.cc
-  src/PythonRuntime.cc
+  src/PythonThread.cc
 )
 # pybind11 types must stay hidden; GZ_ADD_PLUGIN exports what gz needs.
 set_target_properties(${PROJECT_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden)

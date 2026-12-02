@@ -113,11 +113,7 @@ std::optional<GsCameraConfig> ParseGsCameraConfig(
   }
   else if (timing == "async")
   {
-    // Accepted so the SDF schema is fixed now; the worker thread comes in
-    // milestone 4.
-    gzwarn << where << "<timing>async</timing> is not implemented yet, "
-           << "rendering synchronously.\n";
-    cfg.timing = TimingMode::kSync;
+    cfg.timing = TimingMode::kAsync;
   }
   else
   {

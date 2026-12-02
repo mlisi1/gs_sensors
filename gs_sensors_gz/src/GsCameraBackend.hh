@@ -62,6 +62,9 @@ public:
 
   virtual const CameraModel &Camera() const = 0;
 
+  /// \brief Splats in the loaded model (for logs).
+  virtual uint64_t TotalSplats() const = 0;
+
   /// \brief Render one frame.
   /// \param[in] _opticalWorldPose Pose of the camera's optical frame
   /// (x right, y down, z forward) in the Gazebo world frame. The sensor

@@ -1,5 +1,7 @@
 #include "GsCameraSystem.hh"
 
+#include "PythonThread.hh"
+
 #include <gz/common/Console.hh>
 #include <gz/plugin/Register.hh>
 #include <gz/sensors/SensorFactory.hh>
@@ -12,6 +14,14 @@
 
 namespace gs_sensors_gz
 {
+GsCameraSystem::~GsCameraSystem()
+{
+  // Sensors first: they finish their renders and drop their pipelines on
+  // the Python thread. Then gz-sim's thread gets its GIL back as it was.
+  this->sensors.clear();
+  PythonThread::ReturnBorrowedGil();
+}
+
 void GsCameraSystem::PreUpdate(const gz::sim::UpdateInfo &,
                                gz::sim::EntityComponentManager &_ecm)
 {
@@ -46,6 +56,11 @@ void GsCameraSystem::PreUpdate(const gz::sim::UpdateInfo &,
       if (parentName)
         sensor->SetParent(parentName->Data());
 
+      // Pay the first-render JIT cost now, at the real initial pose,
+      // instead of stalling a later step.
+      sensor->SetWorldPose(gz::sim::worldPose(_entity, _ecm));
+      sensor->WarmUp();
+
       _ecm.CreateComponent(_entity,
           gz::sim::components::SensorTopic(sensor->Topic()));
       this->sensors.emplace(_entity, std::move(sensor));
@@ -62,6 +77,7 @@ void GsCameraSystem::PostUpdate(const gz::sim::UpdateInfo &_info,
     {
       // Pose and render come from the same step: no pose lag, and the
       // stamp is exactly this step's sim time.
+      sensor->SetSimTime(_info.simTime);
       sensor->SetWorldPose(gz::sim::worldPose(entity, _ecm));
       sensor->Update(_info.simTime, false);
     }
