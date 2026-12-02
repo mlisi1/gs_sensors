@@ -8,16 +8,18 @@
 
 #include "GsCameraBackend.hh"
 #include "GsCameraConfig.hh"
+#include "PythonScene.hh"
 
 namespace gs_sensors_gz
 {
 class PythonBackend : public GsCameraBackend
 {
 public:
-  /// \brief Load the model and build the pipeline (seconds, blocking).
+  /// \brief Build a camera pipeline on the world's scene.
   /// \return nullptr on failure, with the Python error logged.
   static std::unique_ptr<PythonBackend> Create(
-      const GsCameraConfig &_config, const std::string &_sensorName);
+      const GsCameraConfig &_config, std::shared_ptr<PythonScene> _scene,
+      const std::string &_sensorName);
 
   ~PythonBackend() override;
 
@@ -36,6 +38,8 @@ private:
   CameraModel camera;
   uint64_t totalSplats{0};
   std::string sensorName;
+  /// Keeps the scene alive while this camera renders from it.
+  std::shared_ptr<PythonScene> scene;
 };
 }  // namespace gs_sensors_gz
 

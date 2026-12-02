@@ -17,6 +17,7 @@
 
 #include "GsCameraBackend.hh"
 #include "GsCameraConfig.hh"
+#include "PythonScene.hh"
 #include "RenderWorker.hh"
 
 namespace gs_sensors_gz
@@ -32,6 +33,9 @@ public:
   using gz::sensors::Sensor::Update;
 
   ~GsCameraSensor() override;
+
+  /// \brief The world's scene this camera renders. Set before Load().
+  void SetScene(std::shared_ptr<PythonScene> _scene);
 
   bool Load(const sdf::Sensor &_sdf) override;
 
@@ -79,9 +83,10 @@ private:
   void CountDueFrame(bool _dropped);
 
   GsCameraConfig config;
+  std::shared_ptr<PythonScene> scene;
   std::unique_ptr<GsCameraBackend> backend;
   GsFrame frame;
-  /// Header frame_id: <gz_frame_id> if set, else the profile's frame_id.
+  /// Header frame_id: <frame_id>, else <gz_frame_id>, else the profile's.
   std::string opticalFrameId;
   gz::math::Pose3d worldPose;
 

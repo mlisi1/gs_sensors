@@ -17,7 +17,7 @@ from std_msgs.msg import Header
 
 from gs_sensor_core.camera_profiles.schema import CameraProfile
 from gs_sensor_core.frames import GSFrameTransform, load_gs_frame_transform
-from gs_sensor_core.render import CameraSensorOptions, CameraSensorPipeline
+from gs_sensor_core.render import CameraSensorOptions, CameraSensorPipeline, GaussianScene
 
 from gs_sensors_ros import debug_view
 from gs_sensors_ros.pose_source import make_pose_source
@@ -110,8 +110,9 @@ class CameraDebugNode(Node):
         )
         # Model loading, lens, noise and rasterizer: shared with the Gazebo
         # plugin (gs_sensor_core/render/camera_sensor.py).
+        log = self.get_logger().info
         self.sensor = CameraSensorPipeline(
-            ply_path, self.profile, gs_transform, options, log=self.get_logger().info)
+            GaussianScene(ply_path, gs_transform, options, log=log), self.profile, options, log=log)
 
         self._debug = bool(self.get_parameter("debug").value)
         # Separate from `debug`: the per-stage breakdown forces a

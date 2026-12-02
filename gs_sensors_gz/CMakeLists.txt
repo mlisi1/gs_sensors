@@ -38,6 +38,7 @@ add_library(${PROJECT_NAME} SHARED
   src/GsCameraSensor.cc
   src/GsCameraSystem.cc
   src/PythonBackend.cc
+  src/PythonScene.cc
   src/PythonThread.cc
 )
 # pybind11 types must stay hidden; GZ_ADD_PLUGIN exports what gz needs.

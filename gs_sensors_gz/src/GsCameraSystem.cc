@@ -4,7 +4,6 @@
 
 #include <gz/common/Console.hh>
 #include <gz/plugin/Register.hh>
-#include <gz/sensors/SensorFactory.hh>
 #include <gz/sensors/Util.hh>
 #include <gz/sim/Util.hh>
 #include <gz/sim/components/CustomSensor.hh>
@@ -21,7 +20,31 @@ GsCameraSystem::~GsCameraSystem()
   // Sensors first: they finish their renders and drop their pipelines on
   // the Python thread. Then gz-sim's thread gets its GIL back as it was.
   this->sensors.clear();
+  this->scene.reset();
   PythonThread::ReturnBorrowedGil();
+}
+
+void GsCameraSystem::Configure(const gz::sim::Entity &,
+                               const std::shared_ptr<const sdf::Element> &_sdf,
+                               gz::sim::EntityComponentManager &,
+                               gz::sim::EventManager &)
+{
+  // Clone: the parser takes a mutable element. gz-sim 8 hands world
+  // plugins an element without its file path, so relative paths resolve
+  // against the working directory and GZ_SIM_RESOURCE_PATH.
+  auto cfg = ParseGsSceneConfig(_sdf->Clone());
+  if (!cfg)
+  {
+    gzerr << "GsCameraSystem: no scene, gs_camera sensors in this world "
+          << "won't be created.\n";
+    return;
+  }
+  this->scene = PythonScene::Create(*cfg);
+  if (this->scene)
+  {
+    gzmsg << "GsCameraSystem: scene loaded, " << this->scene->TotalSplats()
+          << " splats from [" << cfg->model << "].\n";
+  }
 }
 
 void GsCameraSystem::PreUpdate(const gz::sim::UpdateInfo &,
@@ -45,9 +68,10 @@ void GsCameraSystem::PreUpdate(const gz::sim::UpdateInfo &,
       if (data.Topic().empty())
         data.SetTopic(gz::sim::scopedName(_entity, _ecm) + "/gs_camera");
 
-      gz::sensors::SensorFactory factory;
-      auto sensor = factory.CreateSensor<GsCameraSensor>(data);
-      if (!sensor)
+      // What SensorFactory::CreateSensor does, plus the scene.
+      auto sensor = std::make_unique<GsCameraSensor>();
+      sensor->SetScene(this->scene);
+      if (!sensor->Load(data) || !sensor->Init())
       {
         gzerr << "Failed to create gs_camera sensor [" << scopedName
               << "].\n";
@@ -122,6 +146,7 @@ void GsCameraSystem::RemoveSensorEntities(
 }  // namespace gs_sensors_gz
 
 GZ_ADD_PLUGIN(gs_sensors_gz::GsCameraSystem, gz::sim::System,
+              gs_sensors_gz::GsCameraSystem::ISystemConfigure,
               gs_sensors_gz::GsCameraSystem::ISystemPreUpdate,
               gs_sensors_gz::GsCameraSystem::ISystemPostUpdate,
               gs_sensors_gz::GsCameraSystem::ISystemReset)

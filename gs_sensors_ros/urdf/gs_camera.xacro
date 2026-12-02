@@ -1,0 +1,50 @@
+<?xml version="1.0"?>
+<!--
+  gs_camera: a camera rendered from the world's Gaussian-splat model by the
+  gs_sensors_gz plugin. The world loads the model (the GsCameraSystem
+  <plugin> block); a camera only says what kind of camera it is (profile)
+  and how to render it.
+
+    <xacro:include filename="$(find gs_sensors_ros)/urdf/gs_camera.xacro"/>
+    <xacro:gs_camera name="front_camera" parent="base_link"
+                     xyz="0.22 0 1.4" rpy="0 0 0"
+                     profile="/abs/path/realsense_d435.yaml"
+                     topic="/robot1/front_camera" frame_prefix="robot1/">
+      <options><timing>auto</timing></options>   (any <gz:gs_camera> camera options)
+    </xacro:gs_camera>
+
+  Creates links ${name}_link (x forward, z up: where the camera looks) and
+  ${name}_optical_frame (z forward, x right, y down; the images' frame_id,
+  with frame_prefix in front: pass robot_state_publisher's frame_prefix).
+  The gz topics are ${topic}/image, /depth_image, /camera_info.
+  `profile` is found absolute, or relative to the working directory or
+  GZ_SIM_RESOURCE_PATH (a spawned robot has no file to be relative to).
+  The <robot> element needs xmlns:gz="http://gazebosim.org/schema".
+-->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
+  <xacro:macro name="gs_camera" params="name parent xyz rpy profile topic frame_prefix:='' **options">
+    <link name="${name}_link"/>
+    <joint name="${name}_joint" type="fixed">
+      <parent link="${parent}"/>
+      <child link="${name}_link"/>
+      <origin xyz="${xyz}" rpy="${rpy}"/>
+    </joint>
+    <!-- The same rotation the plugin applies (docs/coordinate_frames.md). -->
+    <link name="${name}_optical_frame"/>
+    <joint name="${name}_optical_joint" type="fixed">
+      <parent link="${name}_link"/>
+      <child link="${name}_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+    <gazebo reference="${name}_link">
+      <sensor name="${name}" type="custom" gz:type="gs_camera">
+        <topic>${topic}</topic>
+        <gz:gs_camera>
+          <profile>${profile}</profile>
+          <frame_id>${frame_prefix}${name}_optical_frame</frame_id>
+          <xacro:insert_block name="options"/>
+        </gz:gs_camera>
+      </sensor>
+    </gazebo>
+  </xacro:macro>
+</robot>

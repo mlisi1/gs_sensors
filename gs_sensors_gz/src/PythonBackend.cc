@@ -22,7 +22,8 @@ struct PythonBackend::Impl
 };
 
 std::unique_ptr<PythonBackend> PythonBackend::Create(
-    const GsCameraConfig &_config, const std::string &_sensorName)
+    const GsCameraConfig &_config, std::shared_ptr<PythonScene> _scene,
+    const std::string &_sensorName)
 {
   PythonThread &python = PythonThread::Instance();
   if (!python.Ok())
@@ -31,6 +32,7 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
   std::unique_ptr<PythonBackend> backend(new PythonBackend());
   backend->impl = std::make_unique<Impl>();
   backend->sensorName = _sensorName;
+  backend->scene = _scene;
   Impl &impl = *backend->impl;
   CameraModel &cam = backend->camera;
   uint64_t &totalSplats = backend->totalSplats;
@@ -46,8 +48,10 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
       });
       auto cls = py::module_::import("gs_sensor_core.render")
           .attr("CameraSensorPipeline");
-      impl.pipeline = cls.attr("from_paths")(
-          _config.model, _config.profile, _config.gsFrameTransform,
+      const py::object &scene =
+          *static_cast<py::object *>(_scene->Handle());
+      impl.pipeline = cls.attr("on_scene")(
+          scene, _config.profile,
           py::arg("log") = log,
           py::arg("options_text") = py::dict(
               py::cast(std::map<std::string, std::string>(

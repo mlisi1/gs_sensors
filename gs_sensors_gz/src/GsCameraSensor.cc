@@ -51,6 +51,11 @@ gz::msgs::CameraInfo MakeCameraInfo(const CameraModel &_cam)
 }
 }  // namespace
 
+void GsCameraSensor::SetScene(std::shared_ptr<PythonScene> _scene)
+{
+  this->scene = std::move(_scene);
+}
+
 bool GsCameraSensor::Load(const sdf::Sensor &_sdf)
 {
   const std::string type = gz::sensors::customType(_sdf);
@@ -68,7 +73,14 @@ bool GsCameraSensor::Load(const sdf::Sensor &_sdf)
     return false;
   this->config = *cfg;
 
-  this->backend = PythonBackend::Create(this->config, this->Name());
+  if (!this->scene)
+  {
+    gzerr << "gs_camera sensor [" << this->Name() << "]: no scene (the "
+          << "GsCameraSystem <plugin> has no valid <model>).\n";
+    return false;
+  }
+  this->backend =
+      PythonBackend::Create(this->config, this->scene, this->Name());
   if (!this->backend)
     return false;
   const CameraModel &cam = this->backend->Camera();
@@ -78,8 +90,12 @@ bool GsCameraSensor::Load(const sdf::Sensor &_sdf)
   const sdf::ElementPtr elem = _sdf.Element();
   if (!elem->HasElement("update_rate") || this->UpdateRate() <= 0.0)
     this->SetUpdateRate(cam.updateRate);
-  this->opticalFrameId =
-      elem->HasElement("gz_frame_id") ? this->FrameId() : cam.frameId;
+  if (!this->config.frameId.empty())
+    this->opticalFrameId = this->config.frameId;
+  else if (elem->HasElement("gz_frame_id"))
+    this->opticalFrameId = this->FrameId();
+  else
+    this->opticalFrameId = cam.frameId;
 
   // Same topic layout as gz-sensors' RGBD camera.
   this->imagePub = this->node.Advertise<gz::msgs::Image>(

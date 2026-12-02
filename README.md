@@ -222,52 +222,70 @@ colcon build --packages-select gs_sensors_gz
 source install/setup.bash   # puts the plugin on GZ_SIM_SYSTEM_PLUGIN_PATH
 ```
 
-### Adding a camera to a world
+### Adding cameras to a world
 
-Load the system once per world, then declare cameras anywhere in it:
+The **world** says which splat model it is: the `GsCameraSystem` plugin,
+once per world, loads it at startup (before the first step) and every
+`gs_camera` in the world renders from that one copy. A **camera** only says
+what camera it is (profile) and how to render it, so the same robot works
+in any GS world, and robots spawned later don't load anything:
 
 ```xml
-<plugin filename="gs_sensors_gz" name="gs_sensors_gz::GsCameraSystem"/>
+<!-- world -->
+<plugin filename="gs_sensors_gz" name="gs_sensors_gz::GsCameraSystem">
+  <model>path/to/trained_model_dir_or.ply</model>
+  <gs_frame_transform>path/to/world_to_model.json</gs_frame_transform>
+</plugin>
 
-<link name="camera_link">
-  <sensor name="front_cam" type="custom" gz:type="gs_camera">
-    <topic>front_cam</topic>
-    <gz:gs_camera>
-      <model>path/to/trained_model_dir_or.ply</model>
-      <profile>path/to/realsense_d435.yaml</profile>
-    </gz:gs_camera>
-  </sensor>
-</link>
+<!-- any link, in the world file or a spawned robot -->
+<sensor name="front_cam" type="custom" gz:type="gs_camera">
+  <topic>front_cam</topic>
+  <gz:gs_camera>
+    <profile>path/to/realsense_d435.yaml</profile>
+  </gz:gs_camera>
+</sensor>
 ```
 
-The block must be `<gz:gs_camera>`: SDFormat only passes namespaced custom
-elements through. Relative paths resolve against the directory of the SDF
-file that declares them. A bad block logs every problem at load and the world
-runs on without that sensor.
+| `GsCameraSystem` `<plugin>` element | Default | Meaning |
+|---|---|---|
+| `model` | *(required)* | `.ply`, or a training output directory (`iterations`, default 30000) |
+| `gs_frame_transform` | identity | Sim(3) JSON from the Gazebo world to the model's training frame (`docs/coordinate_frames.md`) |
+| model-loading options | the node's | Same names, values and defaults as the camera node's launch arguments ("Launch arguments" above): `iterations`, `sh_degree`, `compression_level`, `target_sh_degree`, `opacity_threshold`, `surfel_lowpass` (`auto`/`true`/`false`; must match how the model was trained), `culling_enabled`, `build_index`, `leaf_max` |
 
 | `<gz:gs_camera>` element | Default | Meaning |
 |---|---|---|
-| `model` | *(required)* | `.ply`, or a training output directory (iteration 30000) |
-| `profile` | *(required)* | Camera profile YAML (`config/camera_profiles/`) |
-| `gs_frame_transform` | identity | Sim(3) JSON from the Gazebo world to the model's training frame (`docs/coordinate_frames.md`) |
+| `profile` | *(required)* | Camera profile YAML (`config/camera_profiles/`): intrinsics, distortion, noise model, rate, `frame_id` |
+| `frame_id` | profile's | Header `frame_id` of every message (also `<gz_frame_id>` on the `<sensor>`, which sdformat warns about in URDF-converted robots) |
 | `supersample` | `2` | k x k supersampling (anti-shimmer); `1` = off |
 | `sensor_noise` | `true` | Apply the profile's `depth_noise` / `rgb_noise` |
 | `noise_seed` | `-1` | Noise RNG seed; negative = different every run. The two warm-up frames draw from it too |
 | `depth_encoding` | profile's | `16UC1` (uint16 mm) or `32FC1` (float m) |
+| `publish_depth` | `true` | Render and publish depth |
+| `max_sigma`, `near_crossing` | off | Rasterizer options, as the camera node's |
 | `timing` | `auto` | `auto`, `sync` or `async`, see "Timing" |
 | `debug` | `false` | Timing log once a second, and the rendered pose on `<topic>/optical_pose` |
-| *any camera node option* | the node's | Model loading, rasterizer and culling options, same names, values and defaults as the camera node's launch arguments ("Launch arguments" above): `iterations`, `sh_degree`, `compression_level`, `target_sh_degree`, `opacity_threshold`, `surfel_lowpass` (`auto`/`true`/`false`), `max_sigma`, `near_crossing`, `culling_enabled`, `build_index`, `leaf_max`, `publish_depth` |
+
+The camera block must be `<gz:gs_camera>`: SDFormat only passes namespaced
+custom elements through (a xacro needs `xmlns:gz="http://gazebosim.org/schema"`
+on `<robot>`). Options go as text to `gs_sensor_core`
+(`CameraSensorOptions.from_strings`), converted by type (bools:
+`true`/`false`/`1`/`0`). An unknown name, a bad value, a duplicate, or an
+option at the wrong level (`opacity_threshold` on a camera, `supersample` on
+the world) fails the load with every problem in one error. A bad world block
+means no cameras in that world; a bad camera block means no such camera, and
+the world runs on.
 
 Standard `<sensor>` elements: `<topic>` (default `<scoped name>/gs_camera`);
-`<update_rate>` overrides the profile's `update_rate`; `<gz_frame_id>`
-overrides the profile's `frame_id` (the header `frame_id` of every message).
-Every element other than `model`, `profile`, `gs_frame_transform`, `timing`
-and `debug` goes as text to `gs_sensor_core`'s
-`CameraSensorOptions.from_strings`, which converts it by the option's type
-(bools: `true`/`false`/`1`/`0`). An unknown or misspelled name, a bad value
-or a duplicate fails the sensor's load with all the problems in one error,
-rather than being ignored. Cameras on the same model share one loaded copy
-only when their model-loading options match.
+`<update_rate>` overrides the profile's `update_rate`.
+
+**Paths.** An absolute path is used as is. A relative path (or a `model://`
+/ `file://` URI) is tried against the directory of the file that declares it
+when there is one (a sensor in a world file), then the working directory,
+then each `GZ_SIM_RESOURCE_PATH` entry; the error lists what was tried.
+gz-sim 8 doesn't tell world plugins which file they came from, and a robot
+spawned from a `robot_description` string has none, so in practice: absolute
+paths (what the launch files below generate), or relative to where `gz sim`
+runs, or put the model's directory on `GZ_SIM_RESOURCE_PATH`.
 
 The pose is the sensor entity's world pose (model, link and sensor `<pose>`
 composed). Like every Gazebo camera, the sensor frame looks along **+x with
@@ -275,6 +293,32 @@ composed). Like every Gazebo camera, the sensor frame looks along **+x with
 y down) itself (`docs/coordinate_frames.md`, "Gazebo sensor frame"). So
 point the sensor's +x where the camera looks, and give the model's training
 frame to `gs_frame_transform` if it isn't the Gazebo world frame.
+
+**In a robot xacro.** `gs_sensors_ros/urdf/gs_camera.xacro` has a macro that
+adds a camera link (x forward), its optical frame (the same rotation the
+plugin applies, so TF from `robot_state_publisher` matches the images) and
+the sensor:
+
+```xml
+<robot name="my_robot" xmlns:xacro="http://www.ros.org/wiki/xacro"
+       xmlns:gz="http://gazebosim.org/schema">
+  <xacro:include filename="$(find gs_sensors_ros)/urdf/gs_camera.xacro"/>
+  <xacro:gs_camera name="front_camera" parent="base_link" xyz="0.2 0 1.3" rpy="0 0 0"
+                   profile="/abs/path/realsense_d435.yaml"
+                   topic="/my_robot/front_camera" frame_prefix="my_robot/">
+    <options><timing>auto</timing></options>
+  </xacro:gs_camera>
+  <xacro:gs_camera name="wide_camera" parent="base_link" xyz="0.2 0 1.0" rpy="0 0.3 0"
+                   profile="/abs/path/my_fisheye.yaml"
+                   topic="/my_robot/wide_camera" frame_prefix="my_robot/">
+    <options><supersample>1</supersample></options>
+  </xacro:gs_camera>
+</robot>
+```
+
+`frame_prefix` must match `robot_state_publisher`'s (it goes into the
+images' `frame_id`); `<options>` holds any `<gz:gs_camera>` options.
+`urdf/gs_robot.urdf.xacro` is a complete example robot.
 
 ### Topics
 
@@ -340,66 +384,95 @@ threads directly made async renders 2-5x slower and deadlocked shutdown.
 Not yet tested: a gz-sim Python system in the same world (it would run while
 the GIL is borrowed).
 
-Startup: the first step waits while the model loads (seconds, from disk) and
-each camera does two warm-up renders at its initial pose (~45 + ~10 ms, CUDA
-and torch compiling kernels on first use). Cameras on the same model file
-with the same load options share one loaded copy: a second camera costs
-~1 MiB of GPU memory instead of ~600. Removing a model removes its cameras,
-and the model's memory is released with the last one.
+Startup: the world plugin loads the model before the first step (seconds,
+from disk). Each camera, when it appears (with the world, or when a robot is
+spawned later), builds its pipeline and does two warm-up renders at its
+initial pose (~40 + ~10 ms, CUDA and torch compiling kernels on first use):
+spawning a two-camera robot into a running world paused physics once for
+~100 ms. Every camera renders from the world's one loaded copy (~1 MiB of
+GPU memory per camera instead of ~600). Removing a model removes its
+cameras.
 
 ### To ROS 2
 
-The plugin itself publishes gz-transport only. Three ways to get to ROS:
+The plugin itself publishes gz-transport only. `gs_sensors_ros` has launch
+files that bridge it with the phase-1 node's topic layout, so the same RViz
+/ Nav2 / perception configs work on both.
 
-**The launch file** (recommended to start with). `gs_sensors_ros`'s
-`gz_camera.launch.py` builds a world around your model, starts gz-sim, and
-bridges everything with the phase-1 node's topic names, so the same RViz /
-Nav2 / perception configs work on both:
+**One command** (world + one example robot):
 
 ```bash
 ros2 launch gs_sensors_ros gz_camera.launch.py \
     model:=test_data/Crosslab_full \
     camera_profile:=config/camera_profiles/realsense_d435.yaml \
     gs_frame_transform:=config/gs_frame_transforms/crosslab_full.json
-# drive it
-ros2 run teleop_twist_keyboard teleop_twist_keyboard
+ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/robot/cmd_vel
 ```
 
-The world (`gs_sensors_ros/worlds/gs_robot.sdf.in`, a template) is a flat
-floor and a small diff-drive robot (`robot`) with a `gs_camera` on a 1.3 m
-mast. The floor is only for physics: the camera never sees it, the splat
-model does all the pixels, so put the world's `z = 0` on the model's floor
-with `gs_frame_transform` (below), or the robot drives through or above it.
+Arguments: those of the two launch files below (`camera_profile` is
+`front_profile`, `debug` also sets `verbose`).
 
-| Argument | Default | Meaning |
+**A world, then robots.** `gz_world.launch.py` starts the world;
+`gz_robot.launch.py` spawns one robot into it, once per robot:
+
+```bash
+ros2 launch gs_sensors_ros gz_world.launch.py model:=test_data/Crosslab_full \
+    gs_frame_transform:=config/gs_frame_transforms/crosslab_full.json
+ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=robot1 \
+    front_profile:=config/camera_profiles/realsense_d435.yaml
+ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=robot2 x:=1.0 y:=0.5 \
+    front_profile:=config/camera_profiles/realsense_d435.yaml \
+    rear_profile:=path/to/another_profile.yaml
+```
+
+| `gz_world.launch.py` | Default | Meaning |
 |---|---|---|
 | `model` | (required) | `.ply` or training output directory |
-| `camera_profile` | (required) | Camera profile YAML |
 | `gs_frame_transform` | (identity) | World -> model frame JSON |
-| `camera_name` | `camera` | ROS namespace of the camera topics |
-| `world_template` | `worlds/gs_robot.sdf.in` | Your own template (keep its `@...@` fields and names) |
-| `robot_pose` | `0 0 0 0 0 0` | Start pose, `x y z roll pitch yaw` |
-| `timing`, `supersample`, `sensor_noise` | `auto`, `2`, `true` | The `<gz:gs_camera>` elements |
-| `options` | | More `<gz:gs_camera>` options, `'name=value ...'`, e.g. `options:="opacity_threshold=0.05 culling_enabled=false"`; win over `supersample` / `sensor_noise` |
-| `debug` | `false` | `<debug>`, and gz-sim at `-v 3` so its log lines show |
+| `scene_options` | | Model-loading options, `'name=value ...'`, e.g. `scene_options:="opacity_threshold=0.01"` |
+| `world_template` | `worlds/gs_world.sdf.in` | Your own template (keep its `@...@` fields) |
 | `real_time_factor` | `1.0` | World RTF cap; `0` = as fast as possible (`timing` auto then picks sync) |
-| `gui` | `false` | Gazebo GUI (shows the floor and robot, not the splats) |
+| `gui` | `false` | Gazebo GUI (shows the floor and robots, not the splats) |
+| `verbose` | `false` | gz-sim `-v 3`, so the plugin's load and `debug` messages show |
 
-ROS side, all on sim time (`/clock` is bridged):
+The world (`worlds/gs_world.sdf.in`, a template) is a flat floor plus the
+plugin. The floor is only for physics: cameras never see it, the splat model
+does all the pixels, so put the world's `z = 0` on the model's floor with
+`gs_frame_transform` (below), or robots drive through or above it.
+
+| `gz_robot.launch.py` | Default | Meaning |
+|---|---|---|
+| `robot_name` | `robot` | Model name, ROS namespace and TF frame prefix |
+| `front_profile` | (required) | Front camera profile |
+| `rear_profile` | | Rear-facing camera profile; empty = no rear camera |
+| `x`, `y`, `z`, `yaw` | `0` | Spawn pose in the world |
+| `timing`, `supersample`, `sensor_noise`, `debug` | `auto`, `2`, `true`, `false` | Camera options, both cameras |
+| `robot_xacro` | `urdf/gs_robot.urdf.xacro` | Your own robot (it gets these arguments as xacro args) |
+| `cameras` | front (+ rear) | gs_camera sensor names to bridge, for your own robot |
+| `world_frame` | `gs_world` | Root frame above `<robot>/odom` (identity); empty = none |
+
+The example robot is a diff-drive base with a camera on a 1.4 m mast (and
+an optional rear-facing one at the same height). Per robot, all on sim time
+(`/clock` comes from the world launch):
 
 | Topic | Type | |
 |---|---|---|
-| `/<camera_name>/image_raw` | `Image` `rgb8` | |
-| `/<camera_name>/depth/image_raw` | `Image` `16UC1` / `32FC1` | Per the profile |
-| `/<camera_name>/camera_info`, `/<camera_name>/depth/camera_info` | `CameraInfo` | Same message, twice |
-| `/tf` | | `gs_world -> robot -> robot/chassis -> robot/chassis/camera -> <profile frame_id>` |
-| `/cmd_vel` (in), `/odom` | `Twist`, `Odometry` | Diff-drive; `/odom`'s frames are `odom -> robot/chassis` |
+| `/<robot>/<camera>/image_raw` | `Image` `rgb8` | |
+| `/<robot>/<camera>/depth/image_raw` | `Image` `16UC1` / `32FC1` | Per the profile |
+| `/<robot>/<camera>/camera_info`, `.../depth/camera_info` | `CameraInfo` | Same message, twice |
+| `/tf` | | `gs_world -> <robot>/odom -> <robot>/base_footprint -> <robot>/base_link -> <robot>/<camera>_link -> <robot>/<camera>_optical_frame` |
+| `/<robot>/cmd_vel` (in), `/<robot>/odom`, `/<robot>/joint_states` | | |
 
-The last TF hop is a static transform (the Gazebo sensor frame -> optical
-frame rotation, the one the plugin applies). Images are stamped with the
-sim time the frame is due at, and the bridged pose TF comes from the same
-sim clock, so a TF lookup at an image's stamp gives the pose it was rendered
-at (in `async` mode too: the pose is captured when the frame is due).
+`odom` is ground truth (gz-sim's OdometryPublisher): the world frame, with
+no drift. So the launch file also publishes an identity `gs_world ->
+<robot>/odom`, putting every robot under one root (RViz fixed frame
+`gs_world`). With a localization stack publishing `map -> odom`, set
+`world_frame:=""` to drop it. The links come from
+`robot_state_publisher` (with `frame_prefix`), the optical frames included,
+so no static transform is needed. Images are stamped with the sim time the
+frame is due at, and odom TF comes from the same sim clock, so a TF lookup
+at an image's stamp gives the pose it was rendered at (in `async` mode too:
+the pose is captured when the frame is due).
 
 **Depth encoding.** `ros_gz_bridge` labels 16-bit depth `mono16`, not
 `16UC1`; same bytes (uint16 mm). `depth_image_proc` accepts both, other
@@ -412,16 +485,17 @@ cloud:
 
 ```bash
 ros2 run depth_image_proc point_cloud_xyz_node --ros-args -p use_sim_time:=true \
-    -r image_rect:=/camera/depth/image_raw -r camera_info:=/camera/depth/camera_info \
-    -r points:=/camera/points
+    -r image_rect:=/robot/front_camera/depth/image_raw \
+    -r camera_info:=/robot/front_camera/depth/camera_info \
+    -r points:=/robot/front_camera/points
 ```
 
 With a distorted profile, rectify RGB with `image_proc`'s `rectify_node`
-(`-r image:=/camera/image_raw -r camera_info:=/camera/camera_info`). Depth
+(`-r image:=/robot/front_camera/image_raw -r camera_info:=/robot/front_camera/camera_info`). Depth
 is rendered with the same lens (it is one camera, unlike a real D435's
 separate depth imager), so `point_cloud_xyz_node` expects it rectified too.
 
-**Your own world.** Bridge by hand; this is what the launch file does:
+**Without the launch files**, bridge by hand; per camera:
 
 ```bash
 ros2 run ros_gz_bridge parameter_bridge \
@@ -431,11 +505,8 @@ ros2 run ros_gz_bridge parameter_bridge \
     /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
 ```
 
-plus the robot's TF (a `gz-sim-pose-publisher-system` with
-`publish_model_pose`, bridged as `tf2_msgs/msg/TFMessage[gz.msgs.Pose_V`),
-a static transform from the sensor's frame to the profile's optical
-`frame_id` (`--roll -1.5708 --yaw -1.5708`), and `depth_relabel` if you
-want `16UC1`.
+plus the robot's TF (robot_state_publisher + an odometry source, as
+`gz_robot.launch.py` does) and `depth_relabel` if you want `16UC1`.
 
 **World <-> model frame.** `config/gs_frame_transforms/crosslab_full.json`
 was fitted for the Crosslab test model: its training frame has -z up, so
@@ -450,7 +521,7 @@ the JSON format).
 ### Dev test world
 
 `gs_sensors_gz/worlds/dev_test.sdf` (not installed: its paths point into
-this repo) puts one camera, with non-trivial model and sensor rotations, on
+this repo, the model relative to the repo root) puts one camera, with non-trivial model and sensor rotations, on
 Crosslab_full training camera 60, with `<debug>` on. From the repo root:
 
 ```bash

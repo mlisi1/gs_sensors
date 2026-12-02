@@ -27,21 +27,33 @@ enum class TimingMode
   kAsync,
 };
 
-/// \brief Settings from <gz:gs_camera>. The plugin reads the files, timing
-/// and debug; every other child element is a render option, passed as text
-/// to gs_sensor_core's CameraSensorOptions.from_strings, which converts and
-/// validates it (unknown names fail the sensor's load).
-struct GsCameraConfig
+/// Options as (element name, text), in SDF order. gs_sensor_core converts
+/// and validates them (CameraSensorOptions.from_strings).
+using OptionList = std::vector<std::pair<std::string, std::string>>;
+
+/// \brief The scene, from the GsCameraSystem <plugin> block in the world:
+/// the model every gs_camera in the world renders.
+struct GsSceneConfig
 {
   /// Trained model: a PLY file or a directory the library resolves.
   std::string model;
-  /// Camera profile YAML (config/camera_profiles/*.yaml).
-  std::string profile;
   /// Optional GS-training-frame <-> world Sim(3) JSON. Empty = identity.
   std::string gsFrameTransform;
+  /// Model loading options (opacity_threshold, culling_enabled, ...).
+  OptionList options;
+};
+
+/// \brief Settings from a sensor's <gz:gs_camera>. The plugin reads the
+/// profile, timing and debug; every other child element is a camera option.
+struct GsCameraConfig
+{
+  /// Camera profile YAML (config/camera_profiles/*.yaml).
+  std::string profile;
+  /// Header frame_id; empty = <gz_frame_id> if set, else the profile's.
+  std::string frameId;
   /// Render options (supersample, sensor_noise, opacity_threshold, ...)
   /// as (element name, text), in SDF order.
-  std::vector<std::pair<std::string, std::string>> renderOptions;
+  OptionList renderOptions;
   TimingMode timing{TimingMode::kAuto};
   /// Debug output: <topic>/optical_pose and a timing log once a second.
   bool debug{false};
@@ -55,6 +67,11 @@ inline constexpr const char *kGsCameraElement = "gz:gs_camera";
 /// Logs every problem with gzerr and returns nullopt on any of them.
 std::optional<GsCameraConfig> ParseGsCameraConfig(
     const sdf::ElementPtr &_sensorElem, const std::string &_sensorName);
+
+/// \brief Parse the GsCameraSystem <plugin> block. Relative paths resolve
+/// against the world file. Logs every problem; nullopt on any of them.
+std::optional<GsSceneConfig> ParseGsSceneConfig(
+    const sdf::ElementPtr &_pluginElem);
 
 }  // namespace gs_sensors_gz
 

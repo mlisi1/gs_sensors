@@ -1,0 +1,43 @@
+<?xml version="1.0"?>
+<!--
+  Example GS world: a flat floor at z = 0, and the Gaussian-splat model every
+  gs_camera in the world renders (the GsCameraSystem <plugin> block, loaded
+  once at startup). Robots carrying gs_cameras are spawned into it
+  (launch/gz_robot.launch.py, urdf/gs_robot.urdf.xacro). Gazebo only has
+  the floor, so robots drive through the model's walls.
+
+  This is a template: launch/gz_world.launch.py fills the @...@ fields and
+  starts it. The model's training frame must be mapped onto this world
+  (z up, floor at z = 0) by the gs_frame_transform
+  (config/gs_frame_transforms/, docs/coordinate_frames.md).
+-->
+<sdf version="1.9">
+  <world name="gs_world">
+    <physics name="1ms" type="ignored">
+      <max_step_size>0.001</max_step_size>
+      <real_time_factor>@REAL_TIME_FACTOR@</real_time_factor>
+    </physics>
+    <plugin filename="gz-sim-physics-system" name="gz::sim::systems::Physics"/>
+    <plugin filename="gz-sim-user-commands-system" name="gz::sim::systems::UserCommands"/>
+    <plugin filename="gz-sim-scene-broadcaster-system" name="gz::sim::systems::SceneBroadcaster"/>
+    <plugin filename="gs_sensors_gz" name="gs_sensors_gz::GsCameraSystem">
+      <model>@MODEL@</model>
+      @GS_FRAME_TRANSFORM_ELEMENT@
+      @SCENE_OPTIONS_ELEMENTS@
+    </plugin>
+
+    <model name="floor">
+      <static>true</static>
+      <link name="link">
+        <collision name="collision">
+          <geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+        </collision>
+        <visual name="visual">
+          <geometry><plane><normal>0 0 1</normal><size>100 100</size></plane></geometry>
+          <material><diffuse>0.6 0.6 0.6 1</diffuse></material>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

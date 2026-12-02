@@ -2,9 +2,10 @@
 real driver publishes out (RGB, depth in metres, depth in its wire encoding).
 
 Shared by the phase-1 ROS node and the phase-2 Gazebo plugin, so the two
-produce the same pixels from the same pose by construction. It composes:
-model loading (+ octree reorder), the GS-training-frame transform,
-`CameraRasterizer`, `LensDistortion` and `SensorNoise`. No ROS, no gz.
+produce the same pixels from the same pose by construction. Two parts:
+`GaussianScene`, the model a world renders (loading + octree reorder, the
+GS-training-frame transform), and `CameraSensorPipeline`, one camera on a
+scene (`CameraRasterizer`, `LensDistortion`, `SensorNoise`). No ROS, no gz.
 """
 from __future__ import annotations
 
@@ -52,23 +53,22 @@ class CameraSensorOptions:
     sensor_noise: bool = True
     noise_seed: int = -1      # < 0 = a fresh random stream each run
 
-    def __post_init__(self):
-        if self.supersample < 1:
-            raise ValueError(f"supersample must be >= 1, got {self.supersample}")
-        if self.leaf_max < 1:
-            raise ValueError(f"leaf_max must be >= 1, got {self.leaf_max}")
-
     @classmethod
-    def from_strings(cls, values: dict[str, str]) -> "CameraSensorOptions":
+    def from_strings(cls, values: dict[str, str], allowed: frozenset[str] | None = None,
+                     where: str = "") -> "CameraSensorOptions":
         """Options from text (the Gazebo plugin's SDF elements), converted by
         each field's type. Bools: true/false/1/0; `surfel_lowpass` also
-        takes `auto` (= None). Unknown names and bad values raise
-        ValueError, all of them in one message."""
+        takes `auto` (= None). `allowed`: the names this caller may set
+        (others are reported with `where` they belong). Unknown names and
+        bad values raise ValueError, all of them in one message."""
         hints = get_type_hints(cls)
         kwargs, problems = {}, []
         for name, text in values.items():
             if name not in hints:
-                problems.append(f"unknown option <{name}> (known: {', '.join(hints)})")
+                problems.append(f"unknown option <{name}> (known: {', '.join(sorted(allowed or hints))})")
+                continue
+            if allowed is not None and name not in allowed:
+                problems.append(f"<{name}> {where}")
                 continue
             try:
                 kwargs[name] = _parse_option(hints[name], text.strip())
@@ -77,6 +77,19 @@ class CameraSensorOptions:
         if problems:
             raise ValueError("; ".join(problems))
         return cls(**kwargs)
+
+    def __post_init__(self):
+        if self.supersample < 1:
+            raise ValueError(f"supersample must be >= 1, got {self.supersample}")
+        if self.leaf_max < 1:
+            raise ValueError(f"leaf_max must be >= 1, got {self.leaf_max}")
+
+
+# What a scene (the model a world renders) decides; the rest is per camera.
+SCENE_OPTIONS = frozenset({
+    "iterations", "sh_degree", "compression_level", "target_sh_degree", "opacity_threshold",
+    "surfel_lowpass", "culling_enabled", "build_index", "leaf_max"})
+CAMERA_OPTIONS = frozenset(get_type_hints(CameraSensorOptions)) - SCENE_OPTIONS
 
 
 _TRUE, _FALSE = ("true", "1"), ("false", "0")
@@ -181,28 +194,53 @@ def _shared_model(ply_path: str, options: CameraSensorOptions, log: Callable[[st
         return loaded
 
 
-class CameraSensorPipeline:
-    """One camera. Cameras on the same model file with the same load options
-    share one loaded copy (GPU memory), each with its own rasterizer, lens
-    and noise stream."""
+class GaussianScene:
+    """The splat model a world renders, with its GS-training-frame
+    transform. Every camera built on it renders from the same loaded copy;
+    scenes on the same file with the same load options share one too."""
 
-    def __init__(self, model_path: str, profile: CameraProfile,
-                 gs_transform: GSFrameTransform | None = None,
+    def __init__(self, model_path: str, gs_transform: GSFrameTransform | None = None,
                  options: CameraSensorOptions = CameraSensorOptions(),
                  log: Callable[[str], None] = print):
+        self.options = options  # only SCENE_OPTIONS matter here
+        self.gs_transform = gs_transform or GSFrameTransform.identity()
+        # A direct .ply, or a training model directory resolved via
+        # `iterations` (gsplat2d_rendering.io.paths.resolve_ply_path).
+        self.ply_path = resolve_ply_path(model_path, iterations=options.iterations)
+        self._loaded = _shared_model(self.ply_path, options, log)  # keeps it alive
+        self.total_splats = self._loaded.model.num_points
+
+    @classmethod
+    def from_paths(cls, model_path: str, gs_frame_transform_path: str = "",
+                   log: Callable[[str], None] = print,
+                   options_text: dict[str, str] | None = None) -> "GaussianScene":
+        """The Gazebo plugin's world-level entry: only SCENE_OPTIONS."""
+        options = CameraSensorOptions.from_strings(
+            options_text or {}, allowed=SCENE_OPTIONS,
+            where="is a camera option: set it in the sensor's <gz:gs_camera>, not the world plugin")
+        transform = (load_gs_frame_transform(gs_frame_transform_path)
+                     if gs_frame_transform_path else GSFrameTransform.identity())
+        return cls(model_path, transform, options, log=log)
+
+
+class CameraSensorPipeline:
+    """One camera on a scene: its own rasterizer, lens and noise stream."""
+
+    def __init__(self, scene: GaussianScene, profile: CameraProfile,
+                 options: CameraSensorOptions = CameraSensorOptions(),
+                 log: Callable[[str], None] = print):
+        """`options`: the camera's; its SCENE_OPTIONS fields are ignored
+        (the scene's apply)."""
+        options = dataclasses.replace(options, **{k: getattr(scene.options, k) for k in SCENE_OPTIONS})
+        self.scene = scene  # keeps the model alive
         self.profile = profile
         self.options = options
-        self.gs_transform = gs_transform or GSFrameTransform.identity()
+        self.gs_transform = scene.gs_transform
         self.depth_encoding = options.depth_encoding or profile.depth_encoding
         if self.depth_encoding not in DEPTH_ENCODINGS:
             raise ValueError(f"depth_encoding must be one of {DEPTH_ENCODINGS}, got {self.depth_encoding!r}")
-
-        # A direct .ply, or a training model directory resolved via
-        # `iterations` (gsplat2d_rendering.io.paths.resolve_ply_path).
-        ply_path = resolve_ply_path(model_path, iterations=options.iterations)
-        self._loaded = _shared_model(ply_path, options, log)  # keeps it alive
-        model, octree = self._loaded.model, self._loaded.octree
-        self.total_splats = model.num_points
+        model, octree = scene._loaded.model, scene._loaded.octree
+        self.total_splats = scene.total_splats
 
         # Distortion is a warp after a pinhole render of a canvas covering
         # every ray the distorted camera sees (render/distortion.py).
@@ -225,17 +263,22 @@ class CameraSensorPipeline:
         )
 
     @classmethod
+    def on_scene(cls, scene: GaussianScene, profile_path: str, log: Callable[[str], None] = print,
+                 options_text: dict[str, str] | None = None) -> "CameraSensorPipeline":
+        """The Gazebo plugin's per-camera entry: only CAMERA_OPTIONS."""
+        options = CameraSensorOptions.from_strings(
+            options_text or {}, allowed=CAMERA_OPTIONS,
+            where="is a world option: set it in the GsCameraSystem <plugin> block, not the camera")
+        return cls(scene, CameraProfile.from_yaml(profile_path), options, log=log)
+
+    @classmethod
     def from_paths(cls, model_path: str, profile_path: str, gs_frame_transform_path: str = "",
-                   log: Callable[[str], None] = print, options_text: dict[str, str] | None = None,
-                   **options) -> "CameraSensorPipeline":
-        """Everything from files and plain values (the Gazebo plugin's
-        entry). `options_text`: options as text (`CameraSensorOptions.
-        from_strings`); `**options`: typed values, applied on top."""
-        opts = dataclasses.replace(CameraSensorOptions.from_strings(options_text or {}), **options)
-        profile = CameraProfile.from_yaml(profile_path)
+                   log: Callable[[str], None] = print, **options) -> "CameraSensorPipeline":
+        """A scene and one camera on it, from files (scripts, tests)."""
+        opts = CameraSensorOptions(**options)
         transform = (load_gs_frame_transform(gs_frame_transform_path)
                      if gs_frame_transform_path else GSFrameTransform.identity())
-        return cls(model_path, profile, transform, opts, log=log)
+        return cls(GaussianScene(model_path, transform, opts, log), CameraProfile.from_yaml(profile_path), opts, log)
 
     def render(self, pose_world: Pose, profiling: bool = False) -> CameraFrame:
         """`pose_world`: the optical frame (x right, y down, z forward) in the
