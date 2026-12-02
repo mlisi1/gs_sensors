@@ -1,0 +1,39 @@
+// gs_camera backend over gs_sensor_core.render.CameraSensorPipeline, the
+// same code the phase-1 node renders with (option A of docs/phase2_plan.md).
+#ifndef GS_SENSORS_GZ_PYTHONBACKEND_HH_
+#define GS_SENSORS_GZ_PYTHONBACKEND_HH_
+
+#include <memory>
+#include <string>
+
+#include "GsCameraBackend.hh"
+#include "GsCameraConfig.hh"
+
+namespace gs_sensors_gz
+{
+class PythonBackend : public GsCameraBackend
+{
+public:
+  /// \brief Load the model and build the pipeline (seconds, blocking).
+  /// \return nullptr on failure, with the Python error logged.
+  static std::unique_ptr<PythonBackend> Create(
+      const GsCameraConfig &_config, const std::string &_sensorName);
+
+  ~PythonBackend() override;
+
+  const CameraModel &Camera() const override { return this->camera; }
+
+  bool Render(const gz::math::Pose3d &_opticalWorldPose,
+              GsFrame &_frame) override;
+
+private:
+  PythonBackend() = default;
+
+  struct Impl;
+  std::unique_ptr<Impl> impl;
+  CameraModel camera;
+  std::string sensorName;
+};
+}  // namespace gs_sensors_gz
+
+#endif

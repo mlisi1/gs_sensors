@@ -22,6 +22,14 @@ find_package(gz-msgs REQUIRED)
 find_package(gz-math REQUIRED)
 find_package(sdformat REQUIRED)
 
+# Option A of docs/phase2_plan.md: an embedded interpreter running
+# gs_sensor_core (the same Python the phase-1 node runs).
+find_package(Python 3.10 REQUIRED COMPONENTS Interpreter Development.Embed)
+find_package(pybind11 2.6 REQUIRED CONFIG)
+# The runtime re-opens libpython RTLD_GLOBAL by its soname (PythonRuntime.cc).
+get_filename_component(_libpython_real "${Python_LIBRARIES}" REALPATH)
+get_filename_component(_libpython_name "${_libpython_real}" NAME)
+
 # One plugin library: the gz::sim::System that creates and drives the
 # gs_camera sensors. Load it in a world with
 #   <plugin filename="gs_sensors_gz" name="gs_sensors_gz::GsCameraSystem"/>
@@ -29,8 +37,13 @@ add_library(${PROJECT_NAME} SHARED
   src/GsCameraConfig.cc
   src/GsCameraSensor.cc
   src/GsCameraSystem.cc
-  src/PlaceholderBackend.cc
+  src/PythonBackend.cc
+  src/PythonRuntime.cc
 )
+# pybind11 types must stay hidden; GZ_ADD_PLUGIN exports what gz needs.
+set_target_properties(${PROJECT_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden)
+target_compile_definitions(${PROJECT_NAME} PRIVATE
+  GS_SENSORS_GZ_LIBPYTHON="${_libpython_name}")
 target_link_libraries(${PROJECT_NAME} PRIVATE
   gz-sim::gz-sim
   gz-sensors::gz-sensors
@@ -39,6 +52,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
   gz-msgs::gz-msgs
   gz-math::gz-math
   sdformat::sdformat
+  pybind11::embed
 )
 
 install(TARGETS ${PROJECT_NAME} LIBRARY DESTINATION lib)

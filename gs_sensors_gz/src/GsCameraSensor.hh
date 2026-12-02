@@ -43,11 +43,14 @@ private:
   GsCameraConfig config;
   std::unique_ptr<GsCameraBackend> backend;
   GsFrame frame;
+  /// Header frame_id: <gz_frame_id> if set, else the profile's frame_id.
+  std::string opticalFrameId;
   gz::math::Pose3d worldPose;
 
   gz::transport::Node node;
   gz::transport::Node::Publisher imagePub;
   gz::transport::Node::Publisher depthPub;
+  gz::transport::Node::Publisher infoPub;
   /// Only advertised with <debug>true</debug>.
   gz::transport::Node::Publisher opticalPosePub;
 };

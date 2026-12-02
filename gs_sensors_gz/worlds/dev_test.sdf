@@ -1,7 +1,9 @@
 <?xml version="1.0"?>
 <!--
   Dev test world: one gs_camera on a static model, with non-trivial link
-  and sensor rotations so frame mistakes show up. Run from the repo root
+  and sensor rotations so frame mistakes show up. The model pose puts the
+  optical frame exactly on Crosslab_full training camera 60
+  (cameras.json), so the render can be compared with that photo. Run from the repo root
   after sourcing the workspace:
     gz sim -s -r gs_sensors_gz/worlds/dev_test.sdf
   Paths in <gz:gs_camera> are relative to this file.
@@ -19,7 +21,7 @@
 
     <model name="cam_rig">
       <static>true</static>
-      <pose>1 2 0.5 0.1 -0.2 0.3</pose>
+      <pose>5.66211800146889 -0.718944461687945 -2.30125011517557 2.96225245874186 0.270635068961959 1.05918288123892</pose>
       <link name="base">
         <sensor name="front_cam" type="custom" gz:type="gs_camera">
           <pose>0.1 0.05 0.2 0 0.25 -0.4</pose>
