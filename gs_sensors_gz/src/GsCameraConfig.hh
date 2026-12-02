@@ -13,6 +13,11 @@ namespace gs_sensors_gz
 /// \brief When a frame is rendered relative to the physics step.
 enum class TimingMode
 {
+  /// The default: async while the world runs capped at real time or slower
+  /// (0 < real_time_factor <= 1), sync otherwise (uncapped / faster than
+  /// real time, where async frames would lag the simulation by seconds).
+  /// Follows runtime changes of the cap.
+  kAuto,
   /// Render inside PostUpdate; the step waits. Deterministic.
   kSync,
   /// Render on a worker thread, stamped with the step's sim time.
@@ -37,7 +42,7 @@ struct GsCameraConfig
   int64_t noiseSeed{-1};
   /// "16UC1" or "32FC1"; empty = the profile's depth_encoding.
   std::string depthEncoding;
-  TimingMode timing{TimingMode::kSync};
+  TimingMode timing{TimingMode::kAuto};
   /// Debug output: <topic>/optical_pose and a timing log once a second.
   bool debug{false};
 };

@@ -48,6 +48,10 @@ public:
   /// \brief Sim time of the latest step, for async latency in the logs.
   void SetSimTime(const std::chrono::steady_clock::duration &_now);
 
+  /// \brief The world's current real_time_factor cap (0 = uncapped), which
+  /// <timing>auto</timing> resolves against every step.
+  void SetRealTimeFactor(double _rtf);
+
   /// \brief World pose of the Gazebo sensor frame (x forward, z up) for
   /// the next Update(). Converted to the optical frame in Update().
   void SetWorldPose(const gz::math::Pose3d &_pose);
@@ -61,11 +65,18 @@ private:
   /// \brief Render at _opticalPose and publish stamped _stamp. Runs on the
   /// PostUpdate thread (sync) or the worker (async), never both.
   bool RenderAndPublish(const gz::math::Pose3d &_opticalPose,
-                        const Duration &_stamp, WallClock::time_point _due);
+                        const Duration &_stamp, WallClock::time_point _due,
+                        bool _async);
 
   /// \brief Debug log (once a second) and over-budget warning.
   void ReportTiming(const Duration &_stamp, double _updateSeconds,
-                    WallClock::time_point _due);
+                    WallClock::time_point _due, bool _async);
+
+  /// \brief The mode this step renders in (resolves kAuto).
+  TimingMode EffectiveTiming() const;
+
+  /// \brief Always-on warning when async drops more than 5% of frames.
+  void CountDueFrame(bool _dropped);
 
   GsCameraConfig config;
   std::unique_ptr<GsCameraBackend> backend;
@@ -86,6 +97,13 @@ private:
   /// Frames dropped in async mode since the last debug log.
   std::atomic<uint64_t> dropped{0};
   WallClock::time_point lastDebugLog;
+  double realTimeFactor{1.0};
+  /// Last resolved mode, to log auto switches; kAuto = none yet.
+  TimingMode lastTiming{TimingMode::kAuto};
+  /// Drop-warning window (PostUpdate thread only).
+  WallClock::time_point dropWindowStart;
+  uint64_t dueInWindow{0};
+  uint64_t droppedInWindow{0};
   WallClock::time_point lastBudgetWarning;
 
   /// Async only, started on the first Update(); destroyed first (declared

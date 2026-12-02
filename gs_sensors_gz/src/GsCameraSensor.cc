@@ -142,27 +142,82 @@ void GsCameraSensor::WarmUp()
         << times.str() << ".\n";
 }
 
+void GsCameraSensor::SetRealTimeFactor(double _rtf)
+{
+  this->realTimeFactor = _rtf;
+}
+
+TimingMode GsCameraSensor::EffectiveTiming() const
+{
+  if (this->config.timing != TimingMode::kAuto)
+    return this->config.timing;
+  // Async keeps physics at real time; uncapped or faster than real time,
+  // physics outruns the renders and async frames lag by seconds.
+  const bool capped = this->realTimeFactor > 0.0 && this->realTimeFactor <= 1.0;
+  return capped ? TimingMode::kAsync : TimingMode::kSync;
+}
+
+void GsCameraSensor::CountDueFrame(bool _dropped)
+{
+  const auto now = WallClock::now();
+  if (this->dueInWindow == 0)
+    this->dropWindowStart = now;
+  ++this->dueInWindow;
+  if (_dropped)
+    ++this->droppedInWindow;
+  if (now - this->dropWindowStart < std::chrono::seconds(5))
+    return;
+  if (this->droppedInWindow * 20 > this->dueInWindow)  // > 5%
+  {
+    gzwarn << "gs_camera sensor [" << this->Name() << "]: dropped "
+           << this->droppedInWindow << " of " << this->dueInWindow
+           << " frames in the last "
+           << std::chrono::duration_cast<std::chrono::seconds>(
+                  now - this->dropWindowStart).count()
+           << " s (async: renders can't keep " << this->UpdateRate()
+           << " Hz). Lower update_rate/supersample, or use "
+           << "<timing>sync</timing> to slow the world instead.\n";
+  }
+  this->dueInWindow = 0;
+  this->droppedInWindow = 0;
+}
+
 bool GsCameraSensor::Update(const Duration &_now)
 {
   const gz::math::Pose3d opticalPose = OpticalWorldPose(this->worldPose);
   const auto due = WallClock::now();
-  if (this->config.timing == TimingMode::kSync)
-    return this->RenderAndPublish(opticalPose, _now, due);
+  const TimingMode timing = this->EffectiveTiming();
+  if (this->config.timing == TimingMode::kAuto && timing != this->lastTiming)
+  {
+    gzmsg << "gs_camera sensor [" << this->Name() << "]: timing auto -> "
+          << (timing == TimingMode::kAsync ? "async" : "sync")
+          << " (real_time_factor " << this->realTimeFactor << ").\n";
+  }
+  this->lastTiming = timing;
+
+  if (timing == TimingMode::kSync)
+  {
+    // After an auto switch from async, the worker may still be rendering
+    // with the same backend and frame buffer.
+    if (this->worker)
+      this->worker->WaitIdle();
+    return this->RenderAndPublish(opticalPose, _now, due, false);
+  }
 
   if (!this->worker)
     this->worker = std::make_unique<RenderWorker>();
   // Pose and stamp are this step's snapshot; the frame lands later.
-  if (!this->worker->TrySubmit([this, opticalPose, _now, due]
-      { this->RenderAndPublish(opticalPose, _now, due); }))
-  {
+  const bool accepted = this->worker->TrySubmit([this, opticalPose, _now, due]
+      { this->RenderAndPublish(opticalPose, _now, due, true); });
+  if (!accepted)
     this->dropped.fetch_add(1, std::memory_order_relaxed);
-  }
+  this->CountDueFrame(!accepted);
   return true;
 }
 
 bool GsCameraSensor::RenderAndPublish(const gz::math::Pose3d &_opticalPose,
                                       const Duration &_now,
-                                      WallClock::time_point _due)
+                                      WallClock::time_point _due, bool _async)
 {
   if (!this->backend->Render(_opticalPose, this->frame))
     return false;
@@ -211,18 +266,19 @@ bool GsCameraSensor::RenderAndPublish(const gz::math::Pose3d &_opticalPose,
   }
 
   this->ReportTiming(_now,
-      std::chrono::duration<double>(WallClock::now() - _due).count(), _due);
+      std::chrono::duration<double>(WallClock::now() - _due).count(), _due,
+      _async);
   return true;
 }
 
 void GsCameraSensor::ReportTiming(const Duration &_stamp,
                                   double _updateSeconds,
-                                  WallClock::time_point _due)
+                                  WallClock::time_point _due, bool _async)
 {
   const double periodMs = 1000.0 / this->UpdateRate();
   const double renderMs = this->frame.renderSeconds * 1000.0;
   const auto now = WallClock::now();
-  const bool async = this->config.timing == TimingMode::kAsync;
+  const bool async = _async;
 
   // Always on, like the phase-1 node: the one number that says the
   // camera can't keep its rate in real time.

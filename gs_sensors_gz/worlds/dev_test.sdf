@@ -34,7 +34,7 @@
             <sensor_noise>true</sensor_noise>
             <noise_seed>-1</noise_seed>
             <depth_encoding>16UC1</depth_encoding>
-            <timing>sync</timing>
+            <timing>auto</timing>
             <debug>true</debug>
           </gz:gs_camera>
         </sensor>

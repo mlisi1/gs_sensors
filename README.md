@@ -15,7 +15,7 @@ limitations.
 - `scripts/validate_lidar.py` -- LiDAR branch vs. real ground truth.
 - `test_env/test_package/` -- Gazebo-free ROS 2 test harness (see "Testing without Gazebo" below).
 - `test_env/docker/` -- CUDA 12.8+ container for the LiDAR kernel (see "LiDAR CUDA kernel: Docker" below).
-- Phase 2 (Gazebo plugin) is not started; `gs_sensors_gz/` will be created when it is.
+- `gs_sensors_gz/` -- the Gazebo (gz-sim) camera sensor plugin, phase 2 (see "Gazebo plugin" below).
 
 ## Setup
 
@@ -52,8 +52,9 @@ python3 -c "from gsplat2d_rendering._raster import _C" || \
 #    compile-time cost (PyTorch caches the result under
 #    `~/.cache/torch_extensions/` after that).
 
-# 5. ROS 2 packages, from a workspace root
-colcon build --packages-select gs_sensors_ros test_package
+# 5. ROS 2 packages, from a workspace root (gs_sensors_gz: the Gazebo
+#    plugin, needs pybind11-dev; see "Gazebo plugin" below)
+colcon build --packages-select gs_sensors_ros test_package gs_sensors_gz
 source install/setup.bash
 ```
 
@@ -196,6 +197,179 @@ values (not measured on that unit), so its depth is noisy by default:
 ~3.6 mm RMS at 1 m, ~14 mm at 2 m, ~9 cm at 5 m. It has no `rgb_noise`,
 since no measured values exist for its colour sensor. Cost at 640x480:
 ~2.7 ms per frame for depth noise, ~0.3 ms for RGB noise.
+
+## Gazebo plugin: `gs_sensors_gz` (phase 2, camera)
+
+A gz-sim **custom sensor**, `gz:type="gs_camera"`, that renders RGB + depth +
+CameraInfo from a trained 2DGS model inside the simulator, at the sensor's
+exact pose in the same physics step, and publishes on gz-transport (ROS gets
+it through `ros_gz_bridge`). It runs the same code as the phase-1 node
+(`gs_sensor_core.render.CameraSensorPipeline`): at the same pose its RGB and
+depth are byte-identical to the node's. Target: ROS 2 Jazzy + Gazebo Harmonic
+(gz-sim 8). The plan and every measurement are in `docs/phase2_plan.md`.
+
+### Build
+
+Needs the Setup steps 2-3 above (`gs_sensor_core` and `gsplat2d_rendering`
+importable by the system `python3`, with CUDA torch), plus pybind11
+(`pybind11-dev`) and the Gazebo vendor packages that come with
+`ros-jazzy-ros-gz`.
+
+```bash
+colcon build --packages-select gs_sensors_gz
+source install/setup.bash   # puts the plugin on GZ_SIM_SYSTEM_PLUGIN_PATH
+```
+
+### Adding a camera to a world
+
+Load the system once per world, then declare cameras anywhere in it:
+
+```xml
+<plugin filename="gs_sensors_gz" name="gs_sensors_gz::GsCameraSystem"/>
+
+<link name="camera_link">
+  <sensor name="front_cam" type="custom" gz:type="gs_camera">
+    <topic>front_cam</topic>
+    <gz:gs_camera>
+      <model>path/to/trained_model_dir_or.ply</model>
+      <profile>path/to/realsense_d435.yaml</profile>
+    </gz:gs_camera>
+  </sensor>
+</link>
+```
+
+The block must be `<gz:gs_camera>`: SDFormat only passes namespaced custom
+elements through. Relative paths resolve against the directory of the SDF
+file that declares them. A bad block logs every problem at load and the world
+runs on without that sensor.
+
+| `<gz:gs_camera>` element | Default | Meaning |
+|---|---|---|
+| `model` | *(required)* | `.ply`, or a training output directory (iteration 30000) |
+| `profile` | *(required)* | Camera profile YAML (`config/camera_profiles/`) |
+| `gs_frame_transform` | identity | Sim(3) JSON from the Gazebo world to the model's training frame (`docs/coordinate_frames.md`) |
+| `supersample` | `2` | k x k supersampling (anti-shimmer); `1` = off |
+| `sensor_noise` | `true` | Apply the profile's `depth_noise` / `rgb_noise` |
+| `noise_seed` | `-1` | Noise RNG seed; negative = different every run. The two warm-up frames draw from it too |
+| `depth_encoding` | profile's | `16UC1` (uint16 mm) or `32FC1` (float m) |
+| `timing` | `auto` | `auto`, `sync` or `async`, see "Timing" |
+| `debug` | `false` | Timing log once a second, and the rendered pose on `<topic>/optical_pose` |
+
+Standard `<sensor>` elements: `<topic>` (default `<scoped name>/gs_camera`);
+`<update_rate>` overrides the profile's `update_rate`; `<gz_frame_id>`
+overrides the profile's `frame_id` (the header `frame_id` of every message).
+Model-loading options the node exposes (culling, opacity threshold, SH degree,
+...) aren't SDF elements yet; the plugin uses the node's defaults.
+
+The pose is the sensor entity's world pose (model, link and sensor `<pose>`
+composed). Like every Gazebo camera, the sensor frame looks along **+x with
++z up**; the plugin converts to the optical frame (z forward, x right,
+y down) itself (`docs/coordinate_frames.md`, "Gazebo sensor frame"). So
+point the sensor's +x where the camera looks, and give the model's training
+frame to `gs_frame_transform` if it isn't the Gazebo world frame.
+
+### Topics
+
+| gz-transport topic | Message | Content |
+|---|---|---|
+| `<topic>/image` | `gz.msgs.Image` | `RGB_INT8` |
+| `<topic>/depth_image` | `gz.msgs.Image` | `L_INT16` (mm) for 16UC1, `R_FLOAT32` (m) for 32FC1; 0 = no return |
+| `<topic>/camera_info` | `gz.msgs.CameraInfo` | From the profile: K, P = [K\|0], R = I, distortion model + coefficients |
+| `<topic>/optical_pose` | `gz.msgs.Pose` | Only with `<debug>`: the world pose each frame was rendered at |
+
+Every message of a frame carries the same stamp: the sim time of the step
+whose pose it was rendered at.
+
+### Timing: `auto`, `sync`, `async`
+
+- **`sync`**: render inside the physics step; the step waits. Deterministic:
+  every due frame exists and a seeded run repeats exactly. But with the world
+  capped at real time, gz-sim paces each step on its own and doesn't catch up
+  after a slow one, so the world slows by about period / (period + render
+  time), even when a render fits the frame period.
+- **`async`**: the step snapshots the pose and sim time and hands the render to
+  a worker thread; physics never waits. A frame that falls due while the
+  previous one still renders is dropped, never queued, so latency can't build
+  up. Frames arrive ~one render late (~12 ms here), stamped with their step's
+  sim time, so TF lines them up. Which frames drop depends on wall-clock
+  timing, so runs don't repeat exactly. Without a real-time cap physics
+  outruns the renders and frames lag the simulation by seconds.
+- **`auto`** (default): async while the world runs at or below real time
+  (`0 < real_time_factor <= 1`), sync otherwise. It follows runtime changes
+  (`/world/<name>/set_physics`) and logs each switch. gz-sim ignores
+  `real_time_factor: 0` sent through `set_physics`: uncapped comes from the
+  world file only.
+
+Measured on the 7.19M-splat test model, D435 profile (640x480, `supersample`
+2, noise on), RTX 5070 Laptop GPU; RTF = sim time / wall time:
+
+| Cameras | `sync`, cap 1.0 | `async`, cap 1.0 | `sync`, uncapped | `async`, uncapped |
+|---|---|---|---|---|
+| 0 | RTF 1.00 | | RTF 82 | |
+| 1 | RTF 0.74, 22 fps | RTF 1.00, 30 fps, 0 dropped | RTF 3.5, 104 fps | RTF 88, frames ~1 s late |
+| 3 | RTF 0.45, 14 fps | RTF 1.00, 20-23 fps | RTF 0.89, 27 fps | RTF 79, frames ~2.8 s late |
+
+So: real-time runs (teleop, Nav2 in real time) get async and full speed; use
+`<timing>sync</timing>` for reproducible experiments; uncapped runs get sync
+automatically. Several cameras render one after another on one GPU stream,
+so three D435s at 30 Hz don't fit in 33 ms here. With async, a warning fires
+whenever a camera drops more than 5% of its frames over 5 s. In any mode, a
+warning fires when a single render takes longer than the frame period.
+
+### Python inside gz-sim
+
+The plugin embeds CPython (pybind11) and imports `gs_sensor_core` with the
+same Python as the shell that starts `gz sim`, so whatever `python3 -c
+"import gs_sensor_core, gsplat2d_rendering, torch"` finds is what it uses.
+Use `PYTHONPATH` for a non-default location.
+
+gz-sim 8 starts its own interpreter on the simulation thread (libgz-sim8
+embeds Python for Python systems) and holds the GIL there. The plugin runs
+all its Python on one dedicated thread and borrows that GIL for the world's
+lifetime, returning it when the system unloads. Calling Python from gz-sim's
+threads directly made async renders 2-5x slower and deadlocked shutdown.
+Not yet tested: a gz-sim Python system in the same world (it would run while
+the GIL is borrowed).
+
+Startup: the first step waits while the model loads (seconds, from disk) and
+each camera does two warm-up renders at its initial pose (~45 + ~10 ms, CUDA
+and torch compiling kernels on first use). Cameras on the same model file
+with the same load options share one loaded copy: a second camera costs
+~1 MiB of GPU memory instead of ~600. Removing a model removes its cameras,
+and the model's memory is released with the last one.
+
+### To ROS 2
+
+```bash
+ros2 run ros_gz_bridge parameter_bridge \
+    /front_cam/image@sensor_msgs/msg/Image[gz.msgs.Image \
+    /front_cam/depth_image@sensor_msgs/msg/Image[gz.msgs.Image \
+    /front_cam/camera_info@sensor_msgs/msg/CameraInfo[gz.msgs.CameraInfo \
+    /clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock
+```
+
+Known gap (phase-2 milestone 5): `ros_gz_bridge` labels `L_INT16` depth as
+`mono16`, not `16UC1`. The bytes are the same (uint16 mm), but
+`depth_image_proc` and other consumers check the encoding string. A launch
+file, bridge config and example world come with milestone 5.
+
+### Dev test world
+
+`gs_sensors_gz/worlds/dev_test.sdf` (not installed: its paths point into
+this repo) puts one camera, with non-trivial model and sensor rotations, on
+Crosslab_full training camera 60, with `<debug>` on. From the repo root:
+
+```bash
+gz sim -s -r gs_sensors_gz/worlds/dev_test.sdf
+```
+
+To compare with phase 1, bridge `/front_cam/optical_pose` as
+`geometry_msgs/msg/PoseStamped` and run the camera node with
+`ground_truth_topic:=/front_cam/optical_pose`: with `sensor_noise` off on
+both, their images are byte-identical.
+
+Limits: dynamic actors don't appear in the render (the splat model is a
+static twin), Gazebo Harmonic only so far, camera only (LiDAR is parked).
 
 ## Running the LiDAR debug node
 

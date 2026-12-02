@@ -45,6 +45,13 @@ public:
     return true;
   }
 
+  /// \brief Block until no job is pending or running.
+  void WaitIdle()
+  {
+    std::unique_lock<std::mutex> lock(this->mutex);
+    this->idleCv.wait(lock, [this] { return !this->busy; });
+  }
+
 private:
   void Run()
   {
@@ -60,11 +67,13 @@ private:
       current();
       lock.lock();
       this->busy = false;
+      this->idleCv.notify_all();
     }
   }
 
   std::mutex mutex;
   std::condition_variable cv;
+  std::condition_variable idleCv;
   std::function<void()> job;
   bool busy{false};
   bool stop{false};

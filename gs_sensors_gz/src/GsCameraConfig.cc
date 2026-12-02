@@ -106,8 +106,12 @@ std::optional<GsCameraConfig> ParseGsCameraConfig(
 
   cfg.debug = elem->Get<bool>("debug", cfg.debug).first;
 
-  const std::string timing = elem->Get<std::string>("timing", "sync").first;
-  if (timing == "sync")
+  const std::string timing = elem->Get<std::string>("timing", "auto").first;
+  if (timing == "auto")
+  {
+    cfg.timing = TimingMode::kAuto;
+  }
+  else if (timing == "sync")
   {
     cfg.timing = TimingMode::kSync;
   }
@@ -117,7 +121,7 @@ std::optional<GsCameraConfig> ParseGsCameraConfig(
   }
   else
   {
-    gzerr << where << "<timing> must be sync or async, got [" << timing
+    gzerr << where << "<timing> must be auto, sync or async, got [" << timing
           << "].\n";
     ok = false;
   }

@@ -10,6 +10,8 @@
 #include <gz/sim/components/CustomSensor.hh>
 #include <gz/sim/components/Name.hh>
 #include <gz/sim/components/ParentEntity.hh>
+#include <gz/sim/components/Physics.hh>
+#include <gz/sim/components/World.hh>
 #include <gz/sim/components/Sensor.hh>
 
 namespace gs_sensors_gz
@@ -71,10 +73,21 @@ void GsCameraSystem::PreUpdate(const gz::sim::UpdateInfo &,
 void GsCameraSystem::PostUpdate(const gz::sim::UpdateInfo &_info,
                                 const gz::sim::EntityComponentManager &_ecm)
 {
+  // The world's current real-time cap, for <timing>auto</timing>. The
+  // Physics component follows runtime changes (set_physics service).
+  double rtf = 1.0;
+  const auto world = _ecm.EntityByComponents(gz::sim::components::World());
+  if (const auto *physics =
+        _ecm.Component<gz::sim::components::Physics>(world))
+  {
+    rtf = physics->Data().RealTimeFactor();
+  }
+
   if (!_info.paused)
   {
     for (auto &[entity, sensor] : this->sensors)
     {
+      sensor->SetRealTimeFactor(rtf);
       // Pose and render come from the same step: no pose lag, and the
       // stamp is exactly this step's sim time.
       sensor->SetSimTime(_info.simTime);
