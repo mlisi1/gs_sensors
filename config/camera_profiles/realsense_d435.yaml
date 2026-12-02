@@ -10,6 +10,12 @@
 # cx/cy are that same unit's real, off-center principal point. The
 # rasterizer (gsplat2d-rendering's own) models it, so the rendered image and
 # the published CameraInfo agree. See docs/coordinate_frames.md.
+#
+# No distortion_model/distortion_coeffs here: this unit's real coefficients
+# weren't reported with its intrinsics, so the profile is an ideal pinhole
+# (CameraInfo publishes zero plumb_bob). To simulate a real lens, copy the
+# unit's camera_info `distortion_model` and `d` into distortion_model /
+# distortion_coeffs. See README "Camera profiles".
 width: 640
 height: 480
 fx: 615.345153808594

@@ -22,7 +22,7 @@ from gsplat2d_rendering import load_gaussian_model, load_or_build_octree, resolv
 
 from gs_sensor_core.camera_profiles.schema import CameraProfile
 from gs_sensor_core.frames import GSFrameTransform, load_gs_frame_transform
-from gs_sensor_core.render import CameraRasterizer
+from gs_sensor_core.render import CameraRasterizer, LensDistortion
 
 from gs_sensors_ros import debug_view
 from gs_sensors_ros.pose_source import make_pose_source
@@ -137,8 +137,16 @@ class CameraDebugNode(Node):
         self._debug_view_max_depth_m = float(self.get_parameter("debug_view_max_depth_m").value)
 
         publish_depth = bool(self.get_parameter("publish_depth").value)
+        # Distortion is a warp after a pinhole render of a canvas covering
+        # every ray the distorted camera sees (gs_sensor_core/render/distortion.py).
+        self.lens = LensDistortion(self.profile)
+        if not self.lens.is_identity:
+            rp = self.lens.render_profile
+            self.get_logger().info(
+                f"{self.profile.distortion_model} lens: rendering a {rp.width}x{rp.height} pinhole "
+                f"canvas (scale {self.lens.canvas_scale:.2f}) and warping it")
         self.rasterizer = CameraRasterizer(
-            model, self.profile,
+            model, self.lens.render_profile,
             gs_scale=self.gs_transform.scale,
             publish_depth=publish_depth,
             octree=octree,
@@ -201,6 +209,7 @@ class CameraDebugNode(Node):
 
         t0 = time.perf_counter()
         result = self.rasterizer.render(pose_gs, profile=self._enable_profiling)
+        rgb, depth = self.lens.apply(result.rgb, result.depth)
         elapsed_s = time.perf_counter() - t0
 
         if self._debug:
@@ -236,16 +245,16 @@ class CameraDebugNode(Node):
             )
 
         if self._debug_view:
-            debug_view.show(result.rgb, result.depth, self._debug_view_max_depth_m)
+            debug_view.show(rgb, depth, self._debug_view_max_depth_m)
 
         header = Header()
         header.stamp = publish_stamp.to_msg()
         header.frame_id = self.profile.frame_id
 
-        self._image_pub.publish(rgb_to_image_msg(result.rgb, header))
+        self._image_pub.publish(rgb_to_image_msg(rgb, header))
         self._info_pub.publish(profile_to_camera_info(self.profile, header))
-        if self._depth_pub is not None and result.depth is not None:
-            self._depth_pub.publish(depth_to_image_msg(result.depth, header))
+        if self._depth_pub is not None and depth is not None:
+            self._depth_pub.publish(depth_to_image_msg(depth, header))
 
 
 def main(args=None):

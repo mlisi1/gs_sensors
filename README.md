@@ -148,9 +148,28 @@ Indexes cached under the older `.gs_sensors/` directory are not picked up;
 rebuild once.
 
 Camera profiles are plain YAML (`width`, `height`, `fx`, `fy`, `cx`, `cy`,
-`frame_id`, `update_rate`) -- adding a camera is a new file, no code change.
-`realsense_d435.yaml` uses a real D435 unit's `fx`/`fy`/`cx`/`cy`; the
-rasterizer models the off-center principal point (see `docs/coordinate_frames.md`).
+`frame_id`, `update_rate`, optional `distortion_model` + `distortion_coeffs`)
+-- adding a camera is a new file, no code change. Intrinsics and
+coefficients are what a ROS calibration reports (`CameraInfo` K and D,
+OpenCV pixel convention). `realsense_d435.yaml` uses a real D435 unit's
+`fx`/`fy`/`cx`/`cy`; the rasterizer models the off-center principal point
+(see `docs/coordinate_frames.md`).
+
+Lens distortion supports the three ROS models: `plumb_bob` (5 coefficients),
+`rational_polynomial` (8) and `equidistant` (fisheye, 4). Omitted means an
+ideal pinhole. The node renders a pinhole image large enough to cover every
+ray the lens sees, then warps it (`gs_sensor_core/render/distortion.py`);
+`CameraInfo` publishes the profile's model and coefficients, so
+`image_proc` and other undistortion consumers see a real lens. Fields of
+view wider than 80 degrees off-axis are rejected at startup. Example:
+
+```yaml
+distortion_model: equidistant
+distortion_coeffs: [0.06, -0.015, 0.003, -0.0004]
+```
+
+A 640x480 fisheye with `fx = 320` renders a 1243x929 canvas: about 14 ms
+per frame on the test model at `supersample:=2`, plus ~1 ms for the warp.
 
 ## Running the LiDAR debug node
 

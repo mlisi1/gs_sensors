@@ -34,12 +34,14 @@ def _build_camera(pose_gs: Pose, profile: CameraProfile, device: str) -> Camera:
     """`pose_gs` must already be in GS-training space and the optical-frame
     axis convention (x-right, y-down, z-forward) -- see frames.py. See
     gsplat2d_rendering.camera's module docstring for the exact matrix/axis
-    convention this builds against. The profile's cx/cy are passed through:
-    the library's rasterizer and its culling frustum both model the
-    principal point (pixel (i, j) centred at (i + 0.5, j + 0.5))."""
+    convention this builds against. The library's rasterizer and culling
+    frustum both model the principal point, but centre pixel (i, j) at
+    (i + 0.5, j + 0.5), while the profile (like ROS CameraInfo and OpenCV)
+    centres it at (i, j): add 0.5 to convert. The profile must be pinhole;
+    lens distortion is a separate warp (render/distortion.py)."""
     r_c2w = quat_to_rotmat(pose_gs.orientation)
     intrinsics = Intrinsics(width=profile.width, height=profile.height, fx=profile.fx, fy=profile.fy,
-                            cx=profile.cx, cy=profile.cy)
+                            cx=profile.cx + 0.5, cy=profile.cy + 0.5)
     return Camera.from_c2w(r_c2w, pose_gs.position, intrinsics, device=device)
 
 
@@ -58,6 +60,9 @@ class CameraRasterizer:
         back (the fix for shimmer from point-sampled sub-pixel splats);
         depth is the nearest sub-sample that hit something, never a mean,
         so depth edges get no in-between "flying pixels"."""
+        if not profile.is_pinhole:
+            raise ValueError("CameraRasterizer renders pinhole only; build it with "
+                             "LensDistortion(profile).render_profile and warp with .apply()")
         self.profile = profile
         self.gs_scale = gs_scale
         self.publish_depth = publish_depth

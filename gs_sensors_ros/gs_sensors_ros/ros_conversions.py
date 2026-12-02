@@ -61,8 +61,8 @@ def profile_to_camera_info(profile: CameraProfile, header: Header) -> CameraInfo
     msg.header = header
     msg.width = profile.width
     msg.height = profile.height
-    msg.distortion_model = "plumb_bob"
-    msg.d = [0.0, 0.0, 0.0, 0.0, 0.0]
+    msg.distortion_model = profile.distortion_model
+    msg.d = list(profile.distortion_coeffs)
     msg.k = [profile.fx, 0.0, profile.cx,
              0.0, profile.fy, profile.cy,
              0.0, 0.0, 1.0]
