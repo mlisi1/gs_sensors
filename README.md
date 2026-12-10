@@ -108,7 +108,7 @@ Publishes, under the node's namespace: `image_raw` (`rgb8`), `camera_info`,
 | Argument | Default | Meaning |
 |---|---|---|
 | `max_sigma` | `0.0` (off) | Truncate splats at this many std devs instead of their exact `alpha_min` contour. Faster, slightly different image |
-| `supersample` | `2` | Render k×k sub-samples per pixel and box-average RGB: removes shimmer from sub-pixel splats (~+2 ms at 640×480). Depth is the nearest sub-sample that hit, never a mean. `1` = off |
+| `supersample` | `2` | Render k×k sub-samples per pixel and box-average RGB: removes shimmer from sub-pixel splats (~+2 ms at 640×480). Depth is the nearest sub-sample that hit, never a mean. With the low-pass on, the library draws its blob k times larger so sub-pixel splats keep their trained size (gsplat2d-rendering `bf12d67`; test model, 8 views: 2x vs native 50.8 -> 53.9 dB, vs a 4x render 54.4 -> 65.5 dB, +0.3 ms). `1` = off |
 | `depth_encoding` | `""` (the profile's) | Depth image format: `32FC1` float meters or `16UC1` integer millimetres (0 = no measurement either way). Empty uses the profile's `depth_encoding` (default `32FC1`; `realsense_d435.yaml` sets `16UC1`, like the real driver) |
 | `sensor_noise` | `true` | Apply the camera profile's `depth_noise` / `rgb_noise` sections (see "Camera profiles"). `false` = noise-free images |
 | `noise_seed` | `-1` | Noise random seed; `-1` = different every run, an int makes runs repeatable |
