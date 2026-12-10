@@ -43,6 +43,9 @@ std::shared_ptr<PythonScene> PythonScene::Create(const GsSceneConfig &_config)
                   std::map<std::string, std::string>(
                       _config.options.begin(), _config.options.end())));
       scene->totalSplats = impl.scene.attr("total_splats").cast<uint64_t>();
+      // Later renders may run on another Python thread's CUDA stream: let
+      // what was uploaded on this one finish first.
+      SyncCuda();
     });
   }
   catch (const std::exception &_e)

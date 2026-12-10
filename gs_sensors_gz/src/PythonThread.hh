@@ -1,6 +1,8 @@
-// The one thread that runs Python for every gs_camera in the process.
-// Python is never entered from any other thread; calls queue here and run
-// in order.
+// The threads that run Python for every gs_camera in the process (one by
+// default, <python_threads> in the GsCameraSystem block). Python is never
+// entered from any other thread; calls queue here and each runs on the
+// next free thread. Every thread renders on its own CUDA stream, so async
+// cameras' renders can overlap on the GPU.
 //
 // gz-sim 8 itself starts the interpreter on its main (simulation) thread
 // (libgz-sim8 embeds pybind11 for Python systems) and keeps the GIL there.
@@ -19,10 +21,14 @@ namespace gs_sensors_gz
 class PythonThread
 {
 public:
-  /// \brief The process-wide instance; the first call starts the thread
-  /// and the interpreter on it. Never destroyed (CPython with torch loaded
-  /// is not safely finalizable); process exit ends it.
+  /// \brief The process-wide instance; the first call starts the threads
+  /// and the interpreter. Never destroyed (CPython with torch loaded is not
+  /// safely finalizable); process exit ends it.
   static PythonThread &Instance();
+
+  /// \brief How many threads Instance() starts (default 1). Only before
+  /// the first Instance() call; false (and ignored) after it.
+  static bool SetThreadCount(unsigned int _count);
 
   /// \brief False if the interpreter could not be started (logged).
   bool Ok() const { return this->ok; }
@@ -43,6 +49,10 @@ private:
   Impl *impl;
   bool ok{false};
 };
+
+/// \brief torch.cuda.synchronize() if torch has CUDA. Call on a Python
+/// thread (inside Call) after uploading data other threads will read.
+void SyncCuda();
 }  // namespace gs_sensors_gz
 
 #endif

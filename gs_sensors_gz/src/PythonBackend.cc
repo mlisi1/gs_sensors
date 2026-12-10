@@ -59,6 +59,9 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
                   _config.renderOptions.end()))));
 
       totalSplats = impl.pipeline.attr("total_splats").cast<uint64_t>();
+      // Later renders may run on another Python thread's CUDA stream: let
+      // what was uploaded on this one finish first.
+      SyncCuda();
       py::object profile = impl.pipeline.attr("profile");
       cam.width = profile.attr("width").cast<uint32_t>();
       cam.height = profile.attr("height").cast<uint32_t>();

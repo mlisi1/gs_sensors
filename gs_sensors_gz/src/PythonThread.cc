@@ -53,8 +53,50 @@ struct PythonThread::Impl
   std::mutex mutex;
   std::condition_variable cv;
   std::deque<std::packaged_task<void()>> tasks;
-  std::thread thread;
 };
+
+namespace
+{
+std::mutex gCountMutex;
+unsigned int gThreadCount = 1;
+bool gStarted = false;
+
+/// Give this thread its own CUDA stream (torch's current stream is per
+/// thread), so renders on different Python threads can overlap on the GPU.
+/// Without torch or CUDA there is nothing to overlap: no-op.
+void UseOwnCudaStream()
+{
+  try
+  {
+    py::module_ torch = py::module_::import("torch");
+    if (torch.attr("cuda").attr("is_available")().cast<bool>())
+    {
+      torch.attr("cuda").attr("set_stream")(torch.attr("cuda").attr("Stream")());
+    }
+  }
+  catch (const std::exception &_e)
+  {
+    gzwarn << "gs_camera: no own CUDA stream for a Python thread: " << _e.what()
+           << "\n";
+  }
+}
+}  // namespace
+
+void SyncCuda()
+{
+  py::module_ torch = py::module_::import("torch");
+  if (torch.attr("cuda").attr("is_available")().cast<bool>())
+    torch.attr("cuda").attr("synchronize")();
+}
+
+bool PythonThread::SetThreadCount(unsigned int _count)
+{
+  std::lock_guard<std::mutex> lock(gCountMutex);
+  if (gStarted)
+    return false;
+  gThreadCount = _count < 1 ? 1 : _count;
+  return true;
+}
 
 PythonThread &PythonThread::Instance()
 {
@@ -65,56 +107,76 @@ PythonThread &PythonThread::Instance()
 
 PythonThread::PythonThread() : impl(new Impl)
 {
-  // The new thread may need the GIL to start (when gz-sim already started
+  unsigned int count;
+  {
+    std::lock_guard<std::mutex> lock(gCountMutex);
+    gStarted = true;
+    count = gThreadCount;
+  }
+  // The new threads may need the GIL to start (when gz-sim already started
   // the interpreter): let go of it first if this thread holds it.
   BorrowGilIfHeld();
-  std::promise<bool> started;
-  auto startedFuture = started.get_future();
-  this->impl->thread = std::thread([this, &started]
+  // Started one after another: the first one starts (or adopts) the
+  // interpreter, the others attach to it.
+  this->ok = true;
+  for (unsigned int i = 0; i < count && this->ok; ++i)
   {
-    // gz-plugin dlopens this plugin RTLD_LOCAL, so libpython's symbols are
-    // not visible to the extension modules Python loads later (numpy,
-    // torch): re-open it RTLD_GLOBAL first.
-    if (!dlopen(GS_SENSORS_GZ_LIBPYTHON, RTLD_NOW | RTLD_GLOBAL))
+    std::promise<bool> started;
+    auto startedFuture = started.get_future();
+    std::thread([this, &started, i, count]
     {
-      gzerr << "gs_camera: cannot load " << GS_SENSORS_GZ_LIBPYTHON << ": "
-            << dlerror() << "\n";
-      started.set_value(false);
-      return;
-    }
-    PyGILState_STATE adopted{};
-    const bool own = !Py_IsInitialized();
-    if (own)
-    {
-      // No Python signal handlers: Ctrl+C must stay gz-sim's.
-      py::initialize_interpreter(false);
-    }
-    else
-    {
-      // Someone else (e.g. gz-sim's Python system loader) started it.
-      adopted = PyGILState_Ensure();
-    }
-    // This thread's state stays for its whole life; the GIL is only held
-    // while a task runs.
-    PyThreadState *state = PyEval_SaveThread();
-    (void)adopted;  // never released: this thread lives until exit
-    started.set_value(true);
-
-    std::unique_lock<std::mutex> lock(this->impl->mutex);
-    while (true)
-    {
-      this->impl->cv.wait(lock, [this] { return !this->impl->tasks.empty(); });
-      auto task = std::move(this->impl->tasks.front());
-      this->impl->tasks.pop_front();
-      lock.unlock();
-      PyEval_RestoreThread(state);
-      task();  // exceptions are stored in the task's future
+      PyThreadState *state = nullptr;
+      if (i == 0)
+      {
+        // gz-plugin dlopens this plugin RTLD_LOCAL, so libpython's symbols
+        // are not visible to the extension modules Python loads later
+        // (numpy, torch): re-open it RTLD_GLOBAL first.
+        if (!dlopen(GS_SENSORS_GZ_LIBPYTHON, RTLD_NOW | RTLD_GLOBAL))
+        {
+          gzerr << "gs_camera: cannot load " << GS_SENSORS_GZ_LIBPYTHON << ": "
+                << dlerror() << "\n";
+          started.set_value(false);
+          return;
+        }
+        if (!Py_IsInitialized())
+        {
+          // No Python signal handlers: Ctrl+C must stay gz-sim's.
+          py::initialize_interpreter(false);
+        }
+        else
+        {
+          // Someone else (e.g. gz-sim's Python system loader) started it.
+          (void)PyGILState_Ensure();  // never released: lives until exit
+        }
+      }
+      else
+      {
+        (void)PyGILState_Ensure();  // a thread state for this thread, kept
+      }
+      if (count > 1)
+        UseOwnCudaStream();
+      // This thread's state stays for its whole life; the GIL is only held
+      // while a task runs.
       state = PyEval_SaveThread();
-      lock.lock();
-    }
-  });
-  this->impl->thread.detach();
-  this->ok = startedFuture.get();
+      started.set_value(true);
+
+      std::unique_lock<std::mutex> lock(this->impl->mutex);
+      while (true)
+      {
+        this->impl->cv.wait(lock, [this] { return !this->impl->tasks.empty(); });
+        auto task = std::move(this->impl->tasks.front());
+        this->impl->tasks.pop_front();
+        lock.unlock();
+        PyEval_RestoreThread(state);
+        task();  // exceptions are stored in the task's future
+        state = PyEval_SaveThread();
+        lock.lock();
+      }
+    }).detach();
+    this->ok = startedFuture.get();
+  }
+  if (this->ok && count > 1)
+    gzmsg << "gs_camera: " << count << " Python threads, one CUDA stream each.\n";
 }
 
 void PythonThread::Call(const std::function<void()> &_fn)

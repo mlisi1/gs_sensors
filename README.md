@@ -287,6 +287,7 @@ in any GS world, and robots spawned later don't load anything:
 | `model` | *(required)* | `.ply`, or a training output directory (`iterations`, default 30000) |
 | `gs_frame_transform` | identity | Sim(3) JSON from the Gazebo world to the model's training frame (`docs/coordinate_frames.md`) |
 | model-loading options | the node's | Same names, values and defaults as the camera node's launch arguments ("Launch arguments" above): `iterations`, `sh_degree`, `compression_level`, `target_sh_degree`, `opacity_threshold`, `surfel_lowpass` (`auto`/`true`/`false`; must match how the model was trained), `culling_enabled`, `build_index`, `leaf_max` |
+| `python_threads` | `1` | Python threads rendering, each on its own CUDA stream, so `async` cameras' renders overlap (`sync` renders stay one at a time). Measured with 6 async D435s at 30 Hz on an RTX 5070 Laptop: 1 thread 139 frames/s in total (worst camera 17 Hz, 29% of due frames dropped), 3 threads 160 (worst 24 Hz, 19%), 4 no better. The GPU is the limit (~85% busy with one thread), so expect ~15-25% at best, and only with several cameras. Through the launch files: `scene_options:="python_threads=3"` |
 
 | `<gz:gs_camera>` element | Default | Meaning |
 |---|---|---|

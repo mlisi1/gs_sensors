@@ -39,6 +39,11 @@ void GsCameraSystem::Configure(const gz::sim::Entity &,
           << "won't be created.\n";
     return;
   }
+  if (!PythonThread::SetThreadCount(cfg->pythonThreads) && cfg->pythonThreads != 1)
+  {
+    gzwarn << "GsCameraSystem: <python_threads> ignored, Python already "
+           << "started in this process.\n";
+  }
   this->scene = PythonScene::Create(*cfg);
   if (this->scene)
   {

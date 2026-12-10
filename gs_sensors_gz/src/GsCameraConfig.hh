@@ -41,6 +41,9 @@ struct GsSceneConfig
   std::string gsFrameTransform;
   /// Model loading options (opacity_threshold, culling_enabled, ...).
   OptionList options;
+  /// <python_threads>: Python threads rendering (each on its own CUDA
+  /// stream), so async cameras' renders overlap. 1 = one at a time.
+  unsigned int pythonThreads{1};
 };
 
 /// \brief Settings from a sensor's <gz:gs_camera>. The plugin reads the

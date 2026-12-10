@@ -170,8 +170,16 @@ std::optional<GsSceneConfig> ParseGsSceneConfig(
   if (_pluginElem->HasElement("gs_frame_transform"))
     ok &= RequiredPath(_pluginElem, "gs_frame_transform", where,
                        cfg.gsFrameTransform);
-  ok &= CollectOptions(_pluginElem, {"model", "gs_frame_transform"}, where,
-                       cfg.options);
+  const int threads = _pluginElem->Get<int>("python_threads", 1).first;
+  if (threads < 1 || threads > 16)
+  {
+    gzerr << where << "<python_threads> must be 1-16, got [" << threads
+          << "].\n";
+    ok = false;
+  }
+  cfg.pythonThreads = static_cast<unsigned int>(threads < 1 ? 1 : threads);
+  ok &= CollectOptions(_pluginElem, {"model", "gs_frame_transform", "python_threads"},
+                       where, cfg.options);
   if (!ok)
     return std::nullopt;
   return cfg;
