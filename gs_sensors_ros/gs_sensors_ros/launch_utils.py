@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 
 
 def abs_path(path: str) -> str:
@@ -19,3 +20,16 @@ def option_elements(text: str, defaults: dict[str, str] | None = None) -> str:
             raise RuntimeError(f"options: expected name=value, got '{pair}'")
         options[name] = value
     return "".join(f"<{name}>{value}</{name}>" for name, value in options.items())
+
+
+def fill_template(template: str, fields: dict[str, str], out_name: str) -> str:
+    """Replace each '@KEY@' of `fields` in the template file, write the result to
+    the temp dir as `out_name` (rewritten each launch), return its path."""
+    with open(template) as f:
+        text = f.read()
+    for key, value in fields.items():
+        text = text.replace(f"@{key}@", value)
+    path = os.path.join(tempfile.gettempdir(), out_name)
+    with open(path, "w") as f:
+        f.write(text)
+    return path

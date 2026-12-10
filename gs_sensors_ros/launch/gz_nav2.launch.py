@@ -1,0 +1,89 @@
+"""Nav2 (mapless) + RViz on a robot of a running GS world
+(gz_camera.launch.py, or gz_world + gz_robot): goals from RViz's "2D Goal
+Pose", obstacles only from the rendered depth camera.
+
+  ros2 launch gs_sensors_ros gz_nav2.launch.py [robot_name:=robot] [rviz:=false]
+
+Needs Nav2 (controller, planner, behaviors, bt_navigator, lifecycle_manager,
+DWB, NavFn), depth_image_proc, image_proc and rviz2; not package
+dependencies, install them for this example. Odom is ground truth, the
+costmaps roll in world_frame. Nav2's costmaps get the depth image decimated
+(<camera>/points_nav): full 640x480 clouds make the publisher drop from 30
+to 2-5 Hz once Nav2 or RViz subscribes. The full colored cloud
+(<camera>/points, cloud:=true) is for RViz only. One robot per launch (Nav2's
+nodes and topics are not namespaced). See README "Nav2 example".
+"""
+from __future__ import annotations
+
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
+
+from gs_sensors_ros.launch_utils import abs_path, fill_template
+
+ARGS = [
+    ("robot_name", "robot", "Robot (namespace / TF prefix) to navigate"),
+    ("camera", "front_camera", "Its gs_camera whose depth feeds the costmaps"),
+    ("world_frame", "gs_world", "Global frame of the costmaps (gz_robot's world_frame)"),
+    ("decimation", "4", "Depth decimation for Nav2's cloud, both axes"),
+    ("cloud", "true", "Full colored cloud <camera>/points for RViz"),
+    ("rviz", "true", "Start RViz"),
+    ("params_template", "", "Nav2 params template (@ROBOT@, @CAMERA@, @WORLD_FRAME@); "
+                            "empty = config/nav2/nav2_params.yaml.in"),
+    ("rviz_template", "", "RViz config template; empty = config/nav2/nav2.rviz.in"),
+]
+SERVERS = [("nav2_controller", "controller_server"), ("nav2_planner", "planner_server"),
+           ("nav2_behaviors", "behavior_server"), ("nav2_bt_navigator", "bt_navigator")]
+
+
+def _setup(context):
+    arg = {name: LaunchConfiguration(name).perform(context) for name, _, _ in ARGS}
+    robot = arg["robot_name"].strip("/")
+    share = FindPackageShare("gs_sensors_ros").perform(context)
+    fields = {"ROBOT": robot, "CAMERA": arg["camera"], "WORLD_FRAME": arg["world_frame"]}
+    params = fill_template(abs_path(arg["params_template"]) or f"{share}/config/nav2/nav2_params.yaml.in",
+                           fields, f"gs_sensors_nav2_{robot}.yaml")
+    rviz = fill_template(abs_path(arg["rviz_template"]) or f"{share}/config/nav2/nav2.rviz.in",
+                         fields, f"gs_sensors_nav2_{robot}.rviz")
+    c = f"/{robot}/{arg['camera']}"
+    sim = {"use_sim_time": True}
+    d = int(arg["decimation"])
+    actions = [
+        Node(package="image_proc", executable="crop_decimate_node", name="nav_decimate",
+             parameters=[sim, {"decimation_x": d, "decimation_y": d}],
+             remappings=[("in/image_raw", f"{c}/depth/image_raw"),
+                         ("in/camera_info", f"{c}/depth/camera_info"),
+                         ("out/image_raw", f"{c}/depth_nav/image_raw"),
+                         ("out/camera_info", f"{c}/depth_nav/camera_info")]),
+        Node(package="depth_image_proc", executable="point_cloud_xyz_node", name="nav_cloud",
+             parameters=[sim],
+             remappings=[("image_rect", f"{c}/depth_nav/image_raw"),
+                         ("camera_info", f"{c}/depth_nav/camera_info"),
+                         ("points", f"{c}/points_nav")]),
+        *[Node(package=p, executable=e, name=e, output="screen", parameters=[params],
+               remappings=[("cmd_vel", f"/{robot}/cmd_vel")]) for p, e in SERVERS],
+        Node(package="nav2_lifecycle_manager", executable="lifecycle_manager",
+             name="lifecycle_manager", output="screen",
+             parameters=[sim, {"autostart": True, "node_names": [e for _, e in SERVERS]}]),
+    ]
+    if arg["cloud"].lower() == "true":
+        actions.append(Node(
+            package="depth_image_proc", executable="point_cloud_xyzrgb_node", name="rviz_cloud",
+            parameters=[sim, {"exact_sync": True}],  # RGB and depth share stamps
+            remappings=[("rgb/image_rect_color", f"{c}/image_raw"),
+                        ("rgb/camera_info", f"{c}/camera_info"),
+                        ("depth_registered/image_rect", f"{c}/depth/image_raw"),
+                        ("points", f"{c}/points")]))
+    if arg["rviz"].lower() == "true":
+        actions.append(Node(package="rviz2", executable="rviz2", arguments=["-d", rviz],
+                            parameters=[sim]))
+    return actions
+
+
+def generate_launch_description():
+    return LaunchDescription(
+        [DeclareLaunchArgument(name, default_value=default, description=doc)
+         for name, default, doc in ARGS]
+        + [OpaqueFunction(function=_setup)])

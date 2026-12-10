@@ -15,6 +15,7 @@ setup(
         (os.path.join("share", package_name, "launch"), glob("launch/*.launch.py")),
         (os.path.join("share", package_name, "worlds"), glob("worlds/*.sdf.in")),
         (os.path.join("share", package_name, "urdf"), glob("urdf/*.xacro")),
+        (os.path.join("share", package_name, "config", "nav2"), glob("config/nav2/*.in")),
     ],
     install_requires=["setuptools", "gs_sensor_core"],
     zip_safe=True,

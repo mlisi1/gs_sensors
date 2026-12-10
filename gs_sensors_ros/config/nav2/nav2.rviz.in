@@ -1,0 +1,124 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+Visualization Manager:
+  Class: ''
+  Displays:
+  - Class: rviz_default_plugins/Grid
+    Enabled: true
+    Name: Grid
+    Value: true
+  - Class: rviz_default_plugins/TF
+    Enabled: true
+    Marker Scale: 0.4
+    Name: TF
+    Value: true
+  - Class: rviz_default_plugins/RobotModel
+    Description Topic:
+      Depth: 5
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /@ROBOT@/robot_description
+    Enabled: true
+    Name: Robot
+    TF Prefix: @ROBOT@
+    Value: true
+  - Class: rviz_default_plugins/PointCloud2
+    Color Transformer: RGB8
+    Enabled: true
+    Name: Depth cloud
+    Size (Pixels): 2
+    Style: Points
+    Topic:
+      Depth: 1
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Value: /@ROBOT@/@CAMERA@/points
+    Value: true
+  - Alpha: 0.4
+    Class: rviz_default_plugins/Map
+    Color Scheme: costmap
+    Enabled: true
+    Name: Global costmap
+    Topic:
+      Depth: 5
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /global_costmap/costmap
+    Value: true
+  - Alpha: 0.6
+    Class: rviz_default_plugins/Map
+    Color Scheme: costmap
+    Enabled: true
+    Name: Local costmap
+    Topic:
+      Depth: 5
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /local_costmap/costmap
+    Value: true
+  - Class: rviz_default_plugins/Path
+    Color: 25; 255; 0
+    Enabled: true
+    Line Style: Billboards
+    Line Width: 0.05
+    Name: Plan
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /plan
+    Value: true
+  - Class: rviz_default_plugins/Image
+    Enabled: true
+    Name: RGB
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Value: /@ROBOT@/@CAMERA@/image_raw
+    Value: true
+  - Class: rviz_default_plugins/Image
+    Enabled: true
+    Max Value: 6000
+    Min Value: 0
+    Name: Depth
+    Normalize Range: false
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Best Effort
+      Value: /@ROBOT@/@CAMERA@/depth/image_raw
+    Value: true
+  Global Options:
+    Fixed Frame: @WORLD_FRAME@
+    Frame Rate: 30
+  Tools:
+  - Class: rviz_default_plugins/MoveCamera
+  - Class: rviz_default_plugins/SetGoal
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /goal_pose
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 12
+      Focal Point:
+        X: 1
+        Y: 0
+        Z: 0
+      Pitch: 0.9
+      Yaw: 3.14
+Window Geometry:
+  Height: 1000
+  Width: 1600

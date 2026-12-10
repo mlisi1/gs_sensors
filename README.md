@@ -520,6 +520,45 @@ real measurement backs it. For another model do the same: fit the floor,
 and take the scale from a known distance (`docs/coordinate_frames.md` has
 the JSON format).
 
+### Nav2 example
+
+`gz_nav2.launch.py` drives a robot of a running world (`gz_camera.launch.py`)
+with Nav2, without a map: odom is ground truth, the costmaps roll in
+`gs_world` and see obstacles only through the rendered depth camera. Set
+goals with RViz's "2D Goal Pose".
+
+```bash
+ros2 launch gs_sensors_ros gz_nav2.launch.py    # rviz:=false, robot_name:=..., camera:=...
+```
+
+It needs Nav2 (`nav2_controller`, `nav2_planner`, `nav2_behaviors`,
+`nav2_bt_navigator`, `nav2_lifecycle_manager`, DWB, NavFn), `image_proc`,
+`depth_image_proc` and `rviz2`. They are not dependencies of the package;
+install them for this example (`sudo apt install ros-jazzy-navigation2`).
+
+| Argument | Default | Meaning |
+|---|---|---|
+| `robot_name`, `camera` | `robot`, `front_camera` | Which robot and which of its cameras feeds the costmaps |
+| `world_frame` | `gs_world` | Costmap global frame (`gz_robot.launch.py`'s `world_frame`) |
+| `decimation` | `4` | Depth decimation for Nav2's cloud, both axes |
+| `cloud` | `true` | Full colored cloud `<camera>/points` for RViz |
+| `rviz` | `true` | Start RViz (`config/nav2/nav2.rviz.in`) |
+| `params_template` | `config/nav2/nav2_params.yaml.in` | Your own Nav2 params; `@ROBOT@`, `@CAMERA@`, `@WORLD_FRAME@` are filled in |
+
+**Decimate the cloud for Nav2.** A full 640x480 cloud (307,200 points) drops
+from 30 Hz to 2-5 Hz as soon as Nav2 or RViz subscribes to it (not
+root-caused; best-effort, depth-1 subscriptions don't help). Nav2 gets the
+depth image decimated 4x4 (`crop_decimate_node` -> `point_cloud_xyz_node`,
+`<camera>/points_nav`), which stays at 30 Hz; with the full cloud, its
+control loop missed its rate and goals stalled. The full colored cloud is
+for looking at in RViz only, and is slow there.
+
+Limits: one robot per launch (Nav2's nodes and topics are not namespaced).
+The example camera, level at 1.4 m, sees no floor nearer than ~3.7 m, so
+low obstacles close to the robot can be missed. The Gazebo world has only
+a floor, so nothing stops the robot at a wall of the splat model except
+what the depth camera sees.
+
 ### Dev test world
 
 `gs_sensors_gz/worlds/dev_test.sdf` (not installed: its paths point into
