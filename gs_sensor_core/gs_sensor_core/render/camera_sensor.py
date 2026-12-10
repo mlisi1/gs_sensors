@@ -209,6 +209,12 @@ class GaussianScene:
         self.ply_path = resolve_ply_path(model_path, iterations=options.iterations)
         self._loaded = _shared_model(self.ply_path, options, log)  # keeps it alive
         self.total_splats = self._loaded.model.num_points
+        self.primitive = getattr(self._loaded.model, "primitive", "surfel")
+        if self.primitive != "surfel":
+            log(f"WARNING: {self.ply_path} is a {self.primitive} model (3D Gaussians, "
+                "not surfels): published depth is the alpha-weighted depth of the "
+                "Gaussian centres, not a surface, so it is softer than a real depth "
+                "camera's (blurred edges, depth between overlapping objects). RGB is unaffected.")
 
     @classmethod
     def from_paths(cls, model_path: str, gs_frame_transform_path: str = "",
