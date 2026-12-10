@@ -45,7 +45,9 @@ def _setup(context):
     else:
         world_path = _fill_world_template(arg, context)
 
-    cmd = (["gz", "sim", "-r"] + ([] if arg["gui"].lower() == "true" else ["-s"])
+    # --headless-rendering: overlay cameras (Ogre2) render via EGL, no display.
+    cmd = (["gz", "sim", "-r"] + ([] if arg["gui"].lower() == "true"
+                                  else ["-s", "--headless-rendering"])
            + (["-v", "3"] if arg["verbose"].lower() == "true" else []) + [world_path])
     return [
         ExecuteProcess(cmd=cmd, output="screen", on_exit=Shutdown()),

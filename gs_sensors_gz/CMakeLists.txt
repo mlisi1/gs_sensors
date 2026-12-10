@@ -36,6 +36,7 @@ get_filename_component(_libpython_name "${_libpython_real}" NAME)
 add_library(${PROJECT_NAME} SHARED
   src/GsCameraConfig.cc
   src/GsCameraSensor.cc
+  src/OverlaySource.cc
   src/GsCameraSystem.cc
   src/PythonBackend.cc
   src/PythonScene.cc

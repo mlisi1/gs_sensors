@@ -12,6 +12,7 @@ dependencies = [
     "torch",
     "pyyaml",
     "plyfile",
+    "scipy",
 ]
 
 # The camera-splat rendering core itself (PLY load, GaussianModel, SH,

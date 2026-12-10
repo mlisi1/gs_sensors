@@ -7,7 +7,8 @@
 
   Args: robot_name (model name, topic namespace and frame prefix),
   front_profile / rear_profile (camera profile YAMLs; empty rear = no rear
-  camera), timing, supersample, sensor_noise, debug. Other camera options
+  camera), timing, supersample, sensor_noise, debug, overlay (render other
+  robots and spawned objects into the images too). Other camera options
   (README "Adding a camera to a world"): add them to camera_options below.
 -->
 <robot name="gs_robot" xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
@@ -18,6 +19,7 @@
   <xacro:arg name="supersample" default="2"/>
   <xacro:arg name="sensor_noise" default="true"/>
   <xacro:arg name="debug" default="false"/>
+  <xacro:arg name="overlay" default="false"/>
   <xacro:property name="name" value="$(arg robot_name)"/>
   <xacro:property name="rear_profile" value="$(arg rear_profile)"/>
   <xacro:include filename="gs_camera.xacro"/>
@@ -27,6 +29,7 @@
     <supersample>$(arg supersample)</supersample>
     <sensor_noise>$(arg sensor_noise)</sensor_noise>
     <debug>$(arg debug)</debug>
+    <overlay>$(arg overlay)</overlay>
   </xacro:macro>
 
   <xacro:macro name="cylinder_inertia" params="m r h">
@@ -48,11 +51,15 @@
       <mass value="10"/>
       <inertia ixx="0.15" iyy="0.23" izz="0.33" ixy="0" ixz="0" iyz="0"/>
     </inertial>
-    <visual><geometry><box size="0.5 0.4 0.1"/></geometry></visual>
+    <visual>
+      <geometry><box size="0.5 0.4 0.1"/></geometry>
+      <material name="body"><color rgba="0.15 0.35 0.75 1"/></material>
+    </visual>
     <collision><geometry><box size="0.5 0.4 0.1"/></geometry></collision>
     <visual>
       <origin xyz="0.2 0 0.65"/>
       <geometry><cylinder radius="0.02" length="1.3"/></geometry>
+      <material name="mast"><color rgba="0.6 0.6 0.6 1"/></material>
     </visual>
     <!-- Caster: a frictionless sphere. -->
     <collision>
@@ -68,7 +75,10 @@
   <xacro:macro name="wheel" params="side y">
     <link name="${side}_wheel">
       <xacro:cylinder_inertia m="1" r="0.1" h="0.04"/>
-      <visual><geometry><cylinder radius="0.1" length="0.04"/></geometry></visual>
+      <visual>
+        <geometry><cylinder radius="0.1" length="0.04"/></geometry>
+        <material name="tyre"><color rgba="0.08 0.08 0.08 1"/></material>
+      </visual>
       <collision><geometry><cylinder radius="0.1" length="0.04"/></geometry></collision>
     </link>
     <joint name="${side}_wheel_joint" type="continuous">

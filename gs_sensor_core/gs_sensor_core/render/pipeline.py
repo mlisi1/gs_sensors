@@ -28,6 +28,7 @@ class RenderResult:
     depth: np.ndarray | None    # (H, W) float32, metric meters
     num_rendered: int           # splats actually rendered this frame (post-culling)
     timings: dict[str, float] | None = None  # stage -> ms, only populated when profile=True
+    alpha: np.ndarray | None = None  # (H, W) float32 coverage, only with with_alpha
 
 
 def _build_camera(pose_gs: Pose, profile: CameraProfile, device: str) -> Camera:
@@ -55,14 +56,17 @@ class CameraRasterizer:
     def __init__(self, model: GaussianModel, profile: CameraProfile,
                  gs_scale: float = 1.0, publish_depth: bool = True, device: str = "cuda",
                  octree: Octree | None = None, culling_enabled: bool = True,
-                 max_sigma: float = 0.0, near_crossing: bool = False, supersample: int = 1):
+                 max_sigma: float = 0.0, near_crossing: bool = False, supersample: int = 1,
+                 with_alpha: bool = False):
         """max_sigma/near_crossing/supersample are the library Renderer's
         own options, passed straight through (see gsplat2d-rendering's
         README "Rendering options"). All off by default, matching the
         library. `supersample=k` renders k*W x k*H and box-averages RGB
         back (the fix for shimmer from point-sampled sub-pixel splats);
         depth is the nearest sub-sample that hit something, never a mean,
-        so depth edges get no in-between "flying pixels"."""
+        so depth edges get no in-between "flying pixels". `with_alpha`:
+        also return per-pixel coverage (the library's extras), to composite
+        this render over something else (render/ground_layer.py)."""
         if not profile.is_pinhole:
             raise ValueError("CameraRasterizer renders pinhole only; build it with "
                              "LensDistortion(profile).render_profile and warp with .apply()")
@@ -72,7 +76,8 @@ class CameraRasterizer:
         self.device = device
         self._renderer = Renderer(
             model, device=device, with_depth=publish_depth, octree=octree, culling_enabled=culling_enabled,
-            max_sigma=max_sigma, near_crossing=near_crossing, supersample=supersample)
+            max_sigma=max_sigma, near_crossing=near_crossing, supersample=supersample,
+            with_extras=with_alpha)
 
     def render(self, pose_gs: Pose, profile: bool = False) -> RenderResult:
         """`pose_gs` must already be in GS-training space (see frames.py) and
@@ -91,4 +96,5 @@ class CameraRasterizer:
         output = self._renderer.render(camera)
         depth = (output.depth / self.gs_scale) if output.depth is not None else None
         timings = self._renderer.get_last_timings() if profile else None
-        return RenderResult(rgb=output.rgb, depth=depth, num_rendered=output.num_rendered, timings=timings)
+        return RenderResult(rgb=output.rgb, depth=depth, num_rendered=output.num_rendered, timings=timings,
+                            alpha=output.alpha)

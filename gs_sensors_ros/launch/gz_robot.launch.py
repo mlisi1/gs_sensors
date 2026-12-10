@@ -40,6 +40,8 @@ ARGS = [
     ("supersample", "2", "gs_camera <supersample>"),
     ("sensor_noise", "true", "gs_camera <sensor_noise>"),
     ("debug", "false", "gs_camera <debug> (log shows with gz_world verbose:=true)"),
+    ("overlay", "false", "gs_camera <overlay>: other robots and spawned objects appear "
+                         "in the images (Gazebo renders them, merged by depth)"),
     ("robot_xacro", "", "Your own robot xacro; empty = urdf/gs_robot.urdf.xacro. It gets "
                         "every argument above as a xacro arg"),
     ("cameras", "", "gs_camera sensor names to bridge, space-separated; empty = "

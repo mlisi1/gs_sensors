@@ -32,6 +32,7 @@ ARGS = [
     ("supersample", "2", "gs_camera <supersample>"),
     ("sensor_noise", "true", "gs_camera <sensor_noise>"),
     ("debug", "false", "gs_camera <debug>, and gz-sim -v 3 so its log shows"),
+    ("overlay", "false", "gs_camera <overlay>: robots/spawned objects in the images"),
     ("real_time_factor", "1.0", "World RTF cap; 0 = as fast as possible"),
     ("gui", "false", "Gazebo GUI (shows the floor and robot, not the splats)"),
 ]
@@ -58,4 +59,5 @@ def generate_launch_description():
                "robot_name": a["robot_name"], "front_profile": a["camera_profile"],
                "rear_profile": a["rear_profile"], "x": a["x"], "y": a["y"], "yaw": a["yaw"],
                "timing": a["timing"], "supersample": a["supersample"],
-               "sensor_noise": a["sensor_noise"], "debug": a["debug"]})])
+               "sensor_noise": a["sensor_noise"], "debug": a["debug"],
+               "overlay": a["overlay"]})])

@@ -122,6 +122,9 @@ std::optional<GsCameraConfig> ParseGsCameraConfig(
   bool ok = RequiredPath(elem, "profile", where, cfg.profile);
   cfg.debug = elem->Get<bool>("debug", cfg.debug).first;
   cfg.frameId = elem->Get<std::string>("frame_id", "").first;
+  cfg.overlay = elem->Get<bool>("overlay", cfg.overlay).first;
+  cfg.overlayTimeoutMs =
+      elem->Get<double>("overlay_timeout_ms", cfg.overlayTimeoutMs).first;
 
   const std::string timing = elem->Get<std::string>("timing", "auto").first;
   if (timing == "auto")
@@ -154,7 +157,7 @@ std::optional<GsCameraConfig> ParseGsCameraConfig(
     }
   }
   ok &= CollectOptions(elem, {"profile", "frame_id", "timing", "debug", "model",
-                              "gs_frame_transform"},
+                              "gs_frame_transform", "overlay_timeout_ms"},
                        where, cfg.renderOptions);
   if (!ok)
     return std::nullopt;
@@ -178,8 +181,19 @@ std::optional<GsSceneConfig> ParseGsSceneConfig(
     ok = false;
   }
   cfg.pythonThreads = static_cast<unsigned int>(threads < 1 ? 1 : threads);
-  ok &= CollectOptions(_pluginElem, {"model", "gs_frame_transform", "python_threads"},
+  ok &= CollectOptions(_pluginElem, {"model", "gs_frame_transform", "python_threads",
+                                     "ground_mesh", "noground_mesh"},
                        where, cfg.options);
+  // Spirula's ground split: paths, resolved like <model>, passed on as
+  // scene options (gs_sensor_core render/ground_layer.py).
+  for (const char *name : {"ground_mesh", "noground_mesh"})
+  {
+    if (!_pluginElem->HasElement(name))
+      continue;
+    std::string path;
+    ok &= RequiredPath(_pluginElem, name, where, path);
+    cfg.options.emplace_back(name, path);
+  }
   if (!ok)
     return std::nullopt;
   return cfg;

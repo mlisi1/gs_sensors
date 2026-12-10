@@ -60,6 +60,13 @@ struct GsCameraConfig
   TimingMode timing{TimingMode::kAuto};
   /// Debug output: <topic>/optical_pose and a timing log once a second.
   bool debug{false};
+  /// <overlay>: also render what the splat model doesn't contain (robots,
+  /// actors, spawned objects) with a plain Ogre2 rgbd_camera the system
+  /// creates on the same link, and merge it in by depth.
+  bool overlay{false};
+  /// <overlay_timeout_ms>: how long a render waits for the overlay frame
+  /// with its own stamp before using the newest older one.
+  double overlayTimeoutMs{100.0};
 };
 
 /// \brief The custom element name inside <sensor type="custom">.

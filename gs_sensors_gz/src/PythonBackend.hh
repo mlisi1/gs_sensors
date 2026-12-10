@@ -27,8 +27,8 @@ public:
 
   uint64_t TotalSplats() const override { return this->totalSplats; }
 
-  bool Render(const gz::math::Pose3d &_opticalWorldPose,
-              GsFrame &_frame) override;
+  bool Render(const gz::math::Pose3d &_opticalWorldPose, GsFrame &_frame,
+              const OverlayProvider &_overlay = {}) override;
 
 private:
   PythonBackend() = default;

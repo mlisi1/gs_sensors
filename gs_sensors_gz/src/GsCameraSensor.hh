@@ -17,6 +17,7 @@
 
 #include "GsCameraBackend.hh"
 #include "GsCameraConfig.hh"
+#include "OverlaySource.hh"
 #include "PythonScene.hh"
 #include "RenderWorker.hh"
 
@@ -61,6 +62,15 @@ public:
   void SetWorldPose(const gz::math::Pose3d &_pose);
 
   const GsCameraConfig &Config() const { return this->config; }
+
+  /// \brief The camera the backend renders (profile + splat canvas).
+  const CameraModel &Camera() const { return this->backend->Camera(); }
+
+  /// \brief Topic of this sensor's overlay rgbd_camera (with <overlay>).
+  std::string OverlayTopic() const { return this->Topic() + "/overlay"; }
+
+  /// \brief Start merging the overlay camera's frames into renders.
+  void EnableOverlay();
 
 private:
   using Duration = std::chrono::steady_clock::duration;
@@ -110,6 +120,15 @@ private:
   uint64_t dueInWindow{0};
   uint64_t droppedInWindow{0};
   WallClock::time_point lastBudgetWarning;
+
+  /// With <overlay>: the overlay camera's frames, and the one in use.
+  std::unique_ptr<OverlaySource> overlay;
+  OverlayFrame overlayFrame;
+  /// Overlay matches since the last debug log: exact stamp, older, none.
+  std::atomic<uint64_t> overlayExact{0}, overlayOlder{0}, overlayNone{0};
+  WallClock::time_point lastOverlayWarning;
+  WallClock::time_point lastOverlaySeen{WallClock::now()};
+  bool overlaySeenOnce{false};
 
   /// Async only, started on the first Update(); destroyed first (declared
   /// last) so no job outlives the members it uses.

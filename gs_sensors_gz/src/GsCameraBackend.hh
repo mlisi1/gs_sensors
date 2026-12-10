@@ -8,6 +8,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -29,7 +30,25 @@ struct CameraModel
   std::string frameId;
   /// The profile's update_rate, Hz.
   double updateRate{0};
+  /// The pinhole canvas the splats are rendered on, before lens
+  /// distortion (= the camera above for an undistorted profile). An
+  /// overlay must have exactly this size and these intrinsics.
+  uint32_t canvasWidth{0};
+  uint32_t canvasHeight{0};
+  double canvasFx{0}, canvasFy{0}, canvasCx{0}, canvasCy{0};
 };
+
+/// \brief What the splat model doesn't contain, rendered on the canvas
+/// from the same pose: RGB8 and float32 metres (inf / 0 = nothing).
+struct OverlayFrame
+{
+  uint32_t width{0};
+  uint32_t height{0};
+  std::vector<uint8_t> rgb;
+  std::vector<float> depth;
+};
+
+using OverlayProvider = std::function<const OverlayFrame *()>;
 
 enum class DepthFormat
 {
@@ -53,6 +72,8 @@ struct GsFrame
   uint64_t numRendered{0};
   /// Render + lens + noise, as measured by the backend.
   double renderSeconds{0};
+  /// Canvas pixels taken from the overlay (0 without one).
+  uint64_t overlayPixels{0};
 };
 
 class GsCameraBackend
@@ -71,8 +92,12 @@ public:
   /// already converted it (Frames.hh); the GS-training-frame transform is
   /// still the backend's job, as in phase 1.
   /// \param[out] _frame Filled on success.
+  /// \param[in] _overlay If set, called once the splats are rendered
+  /// (so it can wait for the overlay while they render): the overlay to
+  /// merge in by depth (canvas-sized), or null for none.
   virtual bool Render(const gz::math::Pose3d &_opticalWorldPose,
-                      GsFrame &_frame) = 0;
+                      GsFrame &_frame,
+                      const OverlayProvider &_overlay = {}) = 0;
 };
 
 }  // namespace gs_sensors_gz

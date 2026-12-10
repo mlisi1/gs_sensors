@@ -50,6 +50,16 @@ public:
 private:
   void RemoveSensorEntities(const gz::sim::EntityComponentManager &_ecm);
 
+  /// \brief Put the overlay rgbd_camera of a gs_camera (<overlay>) on the
+  /// same link and pose, with the splat canvas's size and intrinsics.
+  void CreateOverlayCamera(const GsCameraSensor &_sensor,
+                           gz::sim::Entity _sensorEntity,
+                           gz::sim::Entity _link,
+                           gz::sim::EntityComponentManager &_ecm);
+
+  /// For creating overlay cameras (set in Configure, outlives the system).
+  gz::sim::EventManager *eventMgr{nullptr};
+
   /// The world's model; null if the <plugin> block is invalid.
   std::shared_ptr<PythonScene> scene;
 

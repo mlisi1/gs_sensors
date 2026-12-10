@@ -75,6 +75,13 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
           profile.attr("distortion_coeffs").cast<std::vector<double>>();
       cam.frameId = profile.attr("frame_id").cast<std::string>();
       cam.updateRate = profile.attr("update_rate").cast<double>();
+      py::object canvas = impl.pipeline.attr("canvas");
+      cam.canvasWidth = canvas.attr("width").cast<uint32_t>();
+      cam.canvasHeight = canvas.attr("height").cast<uint32_t>();
+      cam.canvasFx = canvas.attr("fx").cast<double>();
+      cam.canvasFy = canvas.attr("fy").cast<double>();
+      cam.canvasCx = canvas.attr("cx").cast<double>();
+      cam.canvasCy = canvas.attr("cy").cast<double>();
     });
   }
   catch (const std::exception &_e)
@@ -98,18 +105,38 @@ PythonBackend::~PythonBackend()
   }
 }
 
-bool PythonBackend::Render(const gz::math::Pose3d &_pose, GsFrame &_frame)
+bool PythonBackend::Render(const gz::math::Pose3d &_pose, GsFrame &_frame,
+                           const OverlayProvider &_overlay)
 {
   std::string problem;
   try
   {
+    // Two calls: the splats, then (after waiting for the overlay, with the
+    // Python thread free for other cameras) overlay + lens + noise.
+    py::object splats;
     PythonThread::Instance().Call([&]
     {
       const auto &p = _pose.Pos();
       const auto &q = _pose.Rot();
-      py::tuple out = this->impl->pipeline.attr("render_encoded")(
+      splats = this->impl->pipeline.attr("render_begin")(
           py::make_tuple(p.X(), p.Y(), p.Z()),
           py::make_tuple(q.X(), q.Y(), q.Z(), q.W()));
+    });
+    const OverlayFrame *overlay = _overlay ? _overlay() : nullptr;
+    PythonThread::Instance().Call([&]
+    {
+      py::object overlayRgb = py::none(), overlayDepth = py::none();
+      if (overlay)
+      {
+        const py::ssize_t h = overlay->height, w = overlay->width;
+        // Copies: the arrays outlive nothing here, but stay simple.
+        overlayRgb = py::array_t<uint8_t>({h, w, py::ssize_t(3)},
+                                          overlay->rgb.data());
+        overlayDepth = py::array_t<float>({h, w}, overlay->depth.data());
+      }
+      py::tuple out = this->impl->pipeline.attr("render_finish")(
+          splats, overlayRgb, overlayDepth);
+      splats = py::object();  // dropped on the Python thread
 
       auto rgb = out[0].cast<py::array_t<uint8_t, py::array::c_style>>();
       if (rgb.ndim() != 3 || rgb.shape(2) != 3)
@@ -145,6 +172,7 @@ bool PythonBackend::Render(const gz::math::Pose3d &_pose, GsFrame &_frame)
       }
       _frame.numRendered = out[2].cast<uint64_t>();
       _frame.renderSeconds = out[3].cast<double>();
+      _frame.overlayPixels = out[4].cast<uint64_t>();
     });
   }
   catch (const std::exception &_e)

@@ -129,6 +129,13 @@ GsCameraSensor::~GsCameraSensor()
   this->worker.reset();
 }
 
+void GsCameraSensor::EnableOverlay()
+{
+  const CameraModel &cam = this->backend->Camera();
+  this->overlay = std::make_unique<OverlaySource>(
+      this->OverlayTopic(), cam.canvasWidth, cam.canvasHeight);
+}
+
 void GsCameraSensor::SetWorldPose(const gz::math::Pose3d &_pose)
 {
   this->worldPose = _pose;
@@ -235,7 +242,53 @@ bool GsCameraSensor::RenderAndPublish(const gz::math::Pose3d &_opticalPose,
                                       const Duration &_now,
                                       WallClock::time_point _due, bool _async)
 {
-  if (!this->backend->Render(_opticalPose, this->frame))
+  // Called by the backend once the splats are rendered: waiting for the
+  // overlay (Gazebo renders it meanwhile) overlaps the splat render.
+  auto getOverlay = [&]() -> const OverlayFrame *
+  {
+    const OverlayFrame *overlayIn = nullptr;
+    const int64_t stampNs =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(_now).count();
+    const auto period = int64_t(1e9 / this->UpdateRate());
+    switch (this->overlay->Get(stampNs, this->config.overlayTimeoutMs,
+                               period / 4, 2 * period, this->overlayFrame))
+    {
+      case OverlaySource::Match::kExact:
+        ++this->overlayExact;
+        overlayIn = &this->overlayFrame;
+        break;
+      case OverlaySource::Match::kOlder:
+        ++this->overlayOlder;
+        overlayIn = &this->overlayFrame;
+        break;
+      case OverlaySource::Match::kNone:
+        ++this->overlayNone;
+        break;
+    }
+    const auto now = WallClock::now();
+    if (overlayIn)
+    {
+      this->lastOverlaySeen = now;
+      this->overlaySeenOnce = true;
+    }
+    else if (now - this->lastOverlaySeen >
+                 std::chrono::seconds(this->overlaySeenOnce ? 5 : 20) &&
+             now - this->lastOverlayWarning > std::chrono::seconds(10))
+    {
+      this->lastOverlayWarning = now;
+      gzwarn << "gs_camera sensor [" << this->Name() << "]: no overlay frames "
+             << "on [" << this->OverlayTopic() << "/*] for "
+             << (this->overlaySeenOnce ? 5 : 20) << " s; rendering "
+             << "without them. The world needs gz-sim's Sensors system with "
+             << "<render_engine>ogre2</render_engine> (and gz sim "
+             << "--headless-rendering without a display).\n";
+    }
+    return overlayIn;
+  };
+  OverlayProvider provider;
+  if (this->overlay)
+    provider = getOverlay;
+  if (!this->backend->Render(_opticalPose, this->frame, provider))
     return false;
   gz::msgs::Header header;
   *header.mutable_stamp() = gz::msgs::Convert(_now);
@@ -329,6 +382,13 @@ void GsCameraSensor::ReportTiming(const Duration &_stamp,
         << " ms wall / " << simLagMs << " ms sim, dropped "
         << this->dropped.exchange(0, std::memory_order_relaxed)
         << " frames in the last second";
+  }
+  if (this->overlay)
+  {
+    msg << "; overlay: " << this->frame.overlayPixels << " px, frames exact "
+        << this->overlayExact.exchange(0) << " / older "
+        << this->overlayOlder.exchange(0) << " / none "
+        << this->overlayNone.exchange(0) << " in the last second";
   }
   gzmsg << msg.str() << ".\n";
 }

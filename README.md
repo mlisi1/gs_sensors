@@ -287,6 +287,8 @@ in any GS world, and robots spawned later don't load anything:
 | `model` | *(required)* | `.ply`, or a training output directory (`iterations`, default 30000). 2DGS (surfel) or 3DGS models; with 3DGS the depth image is the alpha-weighted depth of Gaussian centres, not a surface (softer edges), and the load logs a warning |
 | `gs_frame_transform` | identity | Sim(3) JSON from the Gazebo world to the model's training frame (`docs/coordinate_frames.md`) |
 | model-loading options | the node's | Same names, values and defaults as the camera node's launch arguments ("Launch arguments" above): `iterations`, `sh_degree`, `compression_level`, `target_sh_degree`, `opacity_threshold`, `surfel_lowpass` (`auto`/`true`/`false`; must match how the model was trained), `culling_enabled`, `build_index`, `leaf_max` |
+| `ground_mesh`, `noground_mesh` | none | Spirula Studio's ground split of this model (`spirula mesh --ground-prompt`: `<base>_ground.ply`, `<base>_noground.ply`, training frame), both or neither. Cameras with `<overlay>` then render the ground as its own layer, so objects stand on the floor instead of sinking into it ("Moving objects" below). Labelling the splats takes ~9 s on a 5 M-splat model, the first time only (cached next to the octree index) |
+| `ground_max_distance` | `0.3` | Metres: a splat is ground if the nearest vertex of the two meshes within this distance is a ground vertex (or if it lies below the floor, z < 0) |
 | `python_threads` | `1` | Python threads rendering, each on its own CUDA stream, so `async` cameras' renders overlap (`sync` renders stay one at a time). Measured with 6 async D435s at 30 Hz on an RTX 5070 Laptop: 1 thread 139 frames/s in total (worst camera 17 Hz, 29% of due frames dropped), 3 threads 160 (worst 24 Hz, 19%), 4 no better. The GPU is the limit (~85% busy with one thread), so expect ~15-25% at best, and only with several cameras. Through the launch files: `scene_options:="python_threads=3"` |
 
 | `<gz:gs_camera>` element | Default | Meaning |
@@ -300,6 +302,8 @@ in any GS world, and robots spawned later don't load anything:
 | `publish_depth` | `true` | Render and publish depth |
 | `max_sigma`, `near_crossing` | off | Rasterizer options, as the camera node's |
 | `timing` | `auto` | `auto`, `sync` or `async`, see "Timing" |
+| `overlay` | `false` | Also show what the splat model doesn't contain (robots, spawned objects), rendered by Gazebo and merged by depth: see "Moving objects" |
+| `overlay_timeout_ms` | `100` | How long a render waits for the overlay frame with its own stamp before using the newest older one (at most two frames old) |
 | `debug` | `false` | Timing log once a second, and the rendered pose on `<topic>/optical_pose` |
 
 The camera block must be `<gz:gs_camera>`: SDFormat only passes namespaced
@@ -357,6 +361,48 @@ the sensor:
 images' `frame_id`); `<options>` holds any `<gz:gs_camera>` options.
 `urdf/gs_robot.urdf.xacro` is a complete example robot.
 
+### Moving objects: `<overlay>`
+
+The splat model is a static scan: other robots, actors and objects spawned
+in Gazebo aren't in it. With `<overlay>true</overlay>` on a camera, the
+plugin adds an ordinary Gazebo `rgbd_camera` on the same link (named
+`<sensor>_overlay`, topic `<topic>/overlay`), with the splat render's size
+and intrinsics, and merges its image in by depth before lens distortion and
+noise: an object in front of the scan covers it, scan geometry in front of
+an object hides it, and the depth image has the object at its distance (so
+a depth cloud, and Nav2's costmaps, see it). Frames are paired by sim time;
+the splats render while Gazebo renders the overlay.
+
+The world needs:
+- gz-sim's Sensors system with Ogre2, and a `<scene>` with some ambient
+  light (or objects come out black). `gz sim --headless-rendering` without
+  a display. Ogre only starts when a camera has an overlay.
+- No visuals on geometry that stands for the scan (a floor plane, a
+  collision mesh of the room): Gazebo's depth cameras ignore visibility
+  masks, so a visual would be painted over the splats. Collision only.
+
+`worlds/gs_world.sdf.in` (what `gz_world.launch.py` fills in) has all of
+this; `gz_robot.launch.py overlay:=true` turns it on for a robot's cameras.
+
+**Objects on the floor.** A reconstructed floor is a few centimetres of fuzz
+around z = 0, so merged by depth it hides the bottom of anything standing
+on it (wheels, a pallet's blocks). Give the world Spirula's ground split
+(`ground_mesh` / `noground_mesh` above) and overlay cameras render the
+ground as a separate layer that objects always cover, while every other
+splat still occludes by depth. Splats below the floor (reflections in a
+glossy floor are trained as geometry under it) count as ground too. Without
+an overlay object in view the image is the same as before (45 dB or better
+against the single render on the 5 M Crosslab model, 18 views), at ~2.5 ms
+more per frame; the split reorders the loaded model in place, so it costs
+no GPU memory, and cameras without an overlay render exactly as before.
+
+Measured (RTX 5070 Laptop, D435, async at 30 Hz): no dropped frames, every
+frame paired with the overlay of its own stamp, latency ~20-30 ms
+(Gazebo's overlay render); a sphere lands within 0.07 px of its projection.
+Limits: Gazebo's lighting doesn't match the scan (no shadows on the
+splats); objects baked into the scan can't be moved or removed; in `sync`
+mode the step also waits for the overlay.
+
 ### Topics
 
 | gz-transport topic | Message | Content |
@@ -365,6 +411,7 @@ images' `frame_id`); `<options>` holds any `<gz:gs_camera>` options.
 | `<topic>/depth_image` | `gz.msgs.Image` | `L_INT16` (mm) for 16UC1, `R_FLOAT32` (m) for 32FC1; 0 = no return |
 | `<topic>/camera_info` | `gz.msgs.CameraInfo` | From the profile: K, P = [K\|0], R = I, distortion model + coefficients |
 | `<topic>/optical_pose` | `gz.msgs.Pose` | Only with `<debug>`: the world pose each frame was rendered at |
+| `<topic>/overlay/image`, `/overlay/depth_image` | `gz.msgs.Image` | Only with `<overlay>`: the Gazebo-rendered objects alone (input to the merge) |
 
 Every message of a frame carries the same stamp: the sim time of the step
 whose pose it was rendered at.
@@ -470,12 +517,13 @@ ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=robot2 x:=1.0 y:=0.5 \
 | `world_template` | `worlds/gs_world.sdf.in` | Your own template (keep its `@...@` fields) |
 | `world_file` | | A ready-made world, started as is instead of the template (then leave `model`, `gs_frame_transform`, `scene_options`, `world_template`, `real_time_factor` unset) |
 | `real_time_factor` | `1.0` | World RTF cap; `0` = as fast as possible (`timing` auto then picks sync) |
-| `gui` | `false` | Gazebo GUI (shows the floor and robots, not the splats) |
+| `gui` | `false` | Gazebo GUI (shows the robots, not the splats). Without it gz-sim runs with `--headless-rendering`, for `overlay` cameras |
 | `verbose` | `false` | gz-sim `-v 3`, so the plugin's load and `debug` messages show |
 
 The world (`worlds/gs_world.sdf.in`, a template) is a flat floor plus the
-plugin. The floor is only for physics: cameras never see it, the splat model
-does all the pixels, so put the world's `z = 0` on the model's floor with
+plugin, plus the Sensors system and lighting for `overlay` cameras. The
+floor is only for physics (collision, no visual): cameras never see it, the
+splat model does all the pixels, so put the world's `z = 0` on the model's floor with
 `gs_frame_transform` (below), or robots drive through or above it.
 
 **Your own world** (e.g. with collision geometry for the model's walls):
@@ -484,7 +532,9 @@ pass it as `world_file:=` (also to `gz_camera.launch.py`). It needs the
 UserCommands systems for robots to move and be spawned. Write its
 `<model>` and `<gs_frame_transform>` paths absolute: gz-sim 8 gives world
 plugins no file path, so relative ones resolve against the directory gz-sim
-was started in, then `GZ_SIM_RESOURCE_PATH`, not the world file's.
+was started in, then `GZ_SIM_RESOURCE_PATH`, not the world file's. For
+`overlay` cameras see "Moving objects" (Sensors system, ambient light, no
+visuals on the stand-in geometry, and optionally the ground split).
 
 | `gz_robot.launch.py` | Default | Meaning |
 |---|---|---|
@@ -493,6 +543,7 @@ was started in, then `GZ_SIM_RESOURCE_PATH`, not the world file's.
 | `rear_profile` | | Rear-facing camera profile; empty = no rear camera |
 | `x`, `y`, `z`, `yaw` | `0` | Spawn pose in the world |
 | `timing`, `supersample`, `sensor_noise`, `debug` | `auto`, `2`, `true`, `false` | Camera options, both cameras |
+| `overlay` | `false` | Other robots and spawned objects in the images ("Moving objects") |
 | `robot_xacro` | `urdf/gs_robot.urdf.xacro` | Your own robot (it gets these arguments as xacro args) |
 | `cameras` | front (+ rear) | gs_camera sensor names to bridge, for your own robot |
 | `world_frame` | `gs_world` | Root frame above `<robot>/odom` (identity); empty = none |
