@@ -6,6 +6,7 @@ spawn robots carrying gs_cameras with gz_robot.launch.py (one per robot).
   ros2 launch gs_sensors_ros gz_world.launch.py \\
       model:=test_data/Crosslab_full \\
       gs_frame_transform:=config/gs_frame_transforms/crosslab_full.json
+  ros2 launch gs_sensors_ros gz_world.launch.py world_file:=/path/to/world.sdf
 See README "Gazebo plugin".
 """
 from __future__ import annotations
@@ -27,6 +28,9 @@ ARGS = [
     ("scene_options", "", "Model-loading options, 'name=value ...' "
                           "(e.g. 'opacity_threshold=0.05'; README)"),
     ("world_template", "", "World template; empty = worlds/gs_world.sdf.in"),
+    ("world_file", "", "A ready-made world SDF, started as is (its GsCameraSystem block names "
+                       "the model); replaces the template, so model, gs_frame_transform, "
+                       "scene_options, world_template and real_time_factor must stay unset"),
     ("world_name", "gs_world", "Only used for the generated file's name"),
     ("real_time_factor", "1.0", "World RTF cap; 0 = as fast as possible"),
     ("gui", "false", "Start the Gazebo GUI (it shows the floor and robots, not the splats)"),
@@ -36,8 +40,43 @@ ARGS = [
 
 def _setup(context):
     arg = {name: LaunchConfiguration(name).perform(context) for name, _, _ in ARGS}
+    if arg["world_file"]:
+        world_path = _check_world_file(arg)
+    else:
+        world_path = _fill_world_template(arg, context)
+
+    cmd = (["gz", "sim", "-r"] + ([] if arg["gui"].lower() == "true" else ["-s"])
+           + (["-v", "3"] if arg["verbose"].lower() == "true" else []) + [world_path])
+    return [
+        ExecuteProcess(cmd=cmd, output="screen", on_exit=Shutdown()),
+        Node(package="ros_gz_bridge", executable="parameter_bridge", name="gs_clock_bridge",
+             output="screen", parameters=[{"use_sim_time": True}],
+             arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]),
+    ]
+
+
+_TEMPLATE_ONLY = ("model", "gs_frame_transform", "scene_options", "world_template")
+
+
+def _check_world_file(arg) -> str:
+    """The world as is. Its own <plugin> paths resolve against gz-sim's cwd
+    (launch cwd) and GZ_SIM_RESOURCE_PATH, not its directory: gz-sim 8
+    gives world plugins no file path, so write them absolute."""
+    given = [name for name in _TEMPLATE_ONLY if arg[name]]
+    if arg["real_time_factor"] != "1.0":
+        given.append("real_time_factor")
+    if given:
+        raise RuntimeError("gz_world.launch.py: world_file is started as is, set these in it "
+                           f"instead (they only fill the template): {', '.join(given)}")
+    path = abs_path(arg["world_file"])
+    if not os.path.isfile(path):
+        raise RuntimeError(f"gz_world.launch.py: world_file not found: {path}")
+    return path
+
+
+def _fill_world_template(arg, context) -> str:
     if not arg["model"]:
-        raise RuntimeError("gz_world.launch.py: 'model' is required")
+        raise RuntimeError("gz_world.launch.py: 'model' (or 'world_file') is required")
     transform = abs_path(arg["gs_frame_transform"])
     template = arg["world_template"] or os.path.join(
         FindPackageShare("gs_sensors_ros").perform(context), "worlds", "gs_world.sdf.in")
@@ -55,15 +94,7 @@ def _setup(context):
     world_path = os.path.join(tempfile.gettempdir(), f"gs_sensors_{arg['world_name']}.sdf")
     with open(world_path, "w") as f:
         f.write(world)
-
-    cmd = (["gz", "sim", "-r"] + ([] if arg["gui"].lower() == "true" else ["-s"])
-           + (["-v", "3"] if arg["verbose"].lower() == "true" else []) + [world_path])
-    return [
-        ExecuteProcess(cmd=cmd, output="screen", on_exit=Shutdown()),
-        Node(package="ros_gz_bridge", executable="parameter_bridge", name="gs_clock_bridge",
-             output="screen", parameters=[{"use_sim_time": True}],
-             arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]),
-    ]
+    return world_path
 
 
 def generate_launch_description():

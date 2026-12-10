@@ -224,6 +224,40 @@ colcon build --packages-select gs_sensors_gz
 source install/setup.bash   # puts the plugin on GZ_SIM_SYSTEM_PLUGIN_PATH
 ```
 
+### Installing outside this tree
+
+At run time the plugin needs only its install space, a Python environment,
+a trained model and a camera profile: nothing from this source tree.
+
+The plugin runs the **system** Python 3.12, the interpreter gz-sim itself
+starts, so a virtualenv is not picked up by activating it. Install the two
+Python packages where that interpreter looks: the system or user
+site-packages, or any directory on `PYTHONPATH` (that is how a venv's
+`site-packages` can be used). torch (CUDA build), numpy, pyyaml and plyfile
+must be importable the same way.
+
+```bash
+# Non-editable, into a directory of your choice (or drop --target for the
+# user site). The library builds its CUDA rasterizer: CUDA_HOME must match
+# torch's CUDA, TORCH_CUDA_ARCH_LIST your GPU.
+CUDA_HOME=/usr/local/cuda-13.0 TORCH_CUDA_ARCH_LIST=12.0 \
+  pip install --no-deps --no-build-isolation --target /opt/gs_sensors/python \
+  gs_sensor_core/third_party/gsplat2d-rendering ./gs_sensor_core
+export PYTHONPATH=/opt/gs_sensors/python:$PYTHONPATH   # also in gz-sim's environment
+
+# ROS packages into their own install space
+colcon build --packages-select gs_sensors_gz gs_sensors_ros --install-base /opt/gs_sensors/ros
+source /opt/gs_sensors/ros/setup.bash
+```
+
+`PYTHONPATH` entries take precedence over editable installs of the same
+packages. Check with
+`python3 -c "import gs_sensor_core, gsplat2d_rendering; print(gs_sensor_core.__file__, gsplat2d_rendering.__file__)"`.
+Verified 2026-12-10 this way: the demo launched from an unrelated directory
+with a copied profile and transform, and gz-sim loaded the plugin, the
+rasterizer and `gs_sensor_core` from the separate install. RGB and depth ran
+at 30 Hz.
+
 ### Adding cameras to a world
 
 The **world** says which splat model it is: the `GsCameraSystem` plugin,
@@ -433,6 +467,7 @@ ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=robot2 x:=1.0 y:=0.5 \
 | `gs_frame_transform` | (identity) | World -> model frame JSON |
 | `scene_options` | | Model-loading options, `'name=value ...'`, e.g. `scene_options:="opacity_threshold=0.05"` |
 | `world_template` | `worlds/gs_world.sdf.in` | Your own template (keep its `@...@` fields) |
+| `world_file` | | A ready-made world, started as is instead of the template (then leave `model`, `gs_frame_transform`, `scene_options`, `world_template`, `real_time_factor` unset) |
 | `real_time_factor` | `1.0` | World RTF cap; `0` = as fast as possible (`timing` auto then picks sync) |
 | `gui` | `false` | Gazebo GUI (shows the floor and robots, not the splats) |
 | `verbose` | `false` | gz-sim `-v 3`, so the plugin's load and `debug` messages show |
@@ -441,6 +476,14 @@ The world (`worlds/gs_world.sdf.in`, a template) is a flat floor plus the
 plugin. The floor is only for physics: cameras never see it, the splat model
 does all the pixels, so put the world's `z = 0` on the model's floor with
 `gs_frame_transform` (below), or robots drive through or above it.
+
+**Your own world** (e.g. with collision geometry for the model's walls):
+pass it as `world_file:=` (also to `gz_camera.launch.py`). It needs the
+`GsCameraSystem` `<plugin>` block (above), plus the Physics and
+UserCommands systems for robots to move and be spawned. Write its
+`<model>` and `<gs_frame_transform>` paths absolute: gz-sim 8 gives world
+plugins no file path, so relative ones resolve against the directory gz-sim
+was started in, then `GZ_SIM_RESOURCE_PATH`, not the world file's.
 
 | `gz_robot.launch.py` | Default | Meaning |
 |---|---|---|
@@ -541,17 +584,38 @@ install them for this example (`sudo apt install ros-jazzy-navigation2`).
 | `robot_name`, `camera` | `robot`, `front_camera` | Which robot and which of its cameras feeds the costmaps |
 | `world_frame` | `gs_world` | Costmap global frame (`gz_robot.launch.py`'s `world_frame`) |
 | `decimation` | `4` | Depth decimation for Nav2's cloud, both axes |
-| `cloud` | `true` | Full colored cloud `<camera>/points` for RViz |
+| `cloud` | `true` | Colored cloud `<camera>/points` for RViz |
+| `cloud_decimation` | `2` | Its decimation, both axes; `1` = full resolution |
 | `rviz` | `true` | Start RViz (`config/nav2/nav2.rviz.in`) |
 | `params_template` | `config/nav2/nav2_params.yaml.in` | Your own Nav2 params; `@ROBOT@`, `@CAMERA@`, `@WORLD_FRAME@` are filled in |
 
-**Decimate the cloud for Nav2.** A full 640x480 cloud (307,200 points) drops
-from 30 Hz to 2-5 Hz as soon as Nav2 or RViz subscribes to it (not
-root-caused; best-effort, depth-1 subscriptions don't help). Nav2 gets the
-depth image decimated 4x4 (`crop_decimate_node` -> `point_cloud_xyz_node`,
-`<camera>/points_nav`), which stays at 30 Hz; with the full cloud, its
-control loop missed its rate and goals stalled. The full colored cloud is
-for looking at in RViz only, and is slow there.
+**Keep big messages away from slow readers.** With CycloneDDS (this
+machine's RMW), a subscriber that takes longer per message than the
+publish period slows the publisher down for every subscriber, reliable or
+best-effort, and larger messages make it worse. A synthetic 640x480 cloud
+(9.8 MB) at 30 Hz drops to 5 Hz for every reader as soon as one reader
+needs 200 ms per message; at 160x120 it stays at 30 Hz. Raising CycloneDDS's
+writer cache watermark (`WhcHigh`) or socket buffer sizes made no
+difference. Fast DDS doesn't do this, but in the full setup the load just
+moved elsewhere (RViz drew the full cloud at 22 Hz, RGB fell to 13 Hz).
+Measured with RViz open, demo + this launch, Hz:
+
+| RViz | `points` | `points_nav` | RGB |
+|---|---|---|---|
+| full cloud + image panels | 4.2 | 20.9 | 21.2 |
+| 4x4 cloud + image panels | 21.7 | 20.7 | 21.5 |
+| full cloud, no image panels | 5.3 | 30.4 | 30.4 |
+| 2x2 cloud, no image panels (default) | 11-17 | 30.4 | 30.3 |
+| 4x4 cloud, no image panels | 30.4 | 30.4 | 30.4 |
+
+So the defaults keep the camera at its rate:
+- Nav2's costmaps get the depth image decimated 4x4 (`crop_decimate_node`
+  -> `point_cloud_xyz_node`, `<camera>/points_nav`). With the full cloud
+  they read at 2 Hz, the control loop missed its rate and goals stalled.
+- RViz's colored cloud is 2x2-decimated (`cloud_decimation`). Its own rate
+  varies (11-17 Hz), but it no longer slows anything else.
+- RViz's RGB and depth panels are in the config but disabled: with them on,
+  every camera topic falls to ~21 Hz.
 
 Limits: one robot per launch (Nav2's nodes and topics are not namespaced).
 The example camera, level at 1.4 m, sees no floor nearer than ~3.7 m, so

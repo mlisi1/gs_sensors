@@ -9,9 +9,10 @@ DWB, NavFn), depth_image_proc, image_proc and rviz2; not package
 dependencies, install them for this example. Odom is ground truth, the
 costmaps roll in world_frame. Nav2's costmaps get the depth image decimated
 (<camera>/points_nav): full 640x480 clouds make the publisher drop from 30
-to 2-5 Hz once Nav2 or RViz subscribes. The full colored cloud
-(<camera>/points, cloud:=true) is for RViz only. One robot per launch (Nav2's
-nodes and topics are not namespaced). See README "Nav2 example".
+to 2-5 Hz once Nav2 or RViz subscribes. The colored cloud
+(<camera>/points, cloud:=true) is for RViz only, 2x2-decimated by default.
+RViz's RGB/depth panels start disabled: on, they slow the camera to ~21 Hz.
+One robot per launch (Nav2's nodes and topics are not namespaced). See README "Nav2 example".
 """
 from __future__ import annotations
 
@@ -28,7 +29,8 @@ ARGS = [
     ("camera", "front_camera", "Its gs_camera whose depth feeds the costmaps"),
     ("world_frame", "gs_world", "Global frame of the costmaps (gz_robot's world_frame)"),
     ("decimation", "4", "Depth decimation for Nav2's cloud, both axes"),
-    ("cloud", "true", "Full colored cloud <camera>/points for RViz"),
+    ("cloud", "true", "Colored cloud <camera>/points for RViz"),
+    ("cloud_decimation", "2", "Its decimation, both axes; 1 = full resolution (5 Hz in RViz)"),
     ("rviz", "true", "Start RViz"),
     ("params_template", "", "Nav2 params template (@ROBOT@, @CAMERA@, @WORLD_FRAME@); "
                             "empty = config/nav2/nav2_params.yaml.in"),
@@ -51,12 +53,7 @@ def _setup(context):
     sim = {"use_sim_time": True}
     d = int(arg["decimation"])
     actions = [
-        Node(package="image_proc", executable="crop_decimate_node", name="nav_decimate",
-             parameters=[sim, {"decimation_x": d, "decimation_y": d}],
-             remappings=[("in/image_raw", f"{c}/depth/image_raw"),
-                         ("in/camera_info", f"{c}/depth/camera_info"),
-                         ("out/image_raw", f"{c}/depth_nav/image_raw"),
-                         ("out/camera_info", f"{c}/depth_nav/camera_info")]),
+        _decimate("nav_decimate", c, "depth/image_raw", "depth/camera_info", "depth_nav", d, sim),
         Node(package="depth_image_proc", executable="point_cloud_xyz_node", name="nav_cloud",
              parameters=[sim],
              remappings=[("image_rect", f"{c}/depth_nav/image_raw"),
@@ -69,17 +66,34 @@ def _setup(context):
              parameters=[sim, {"autostart": True, "node_names": [e for _, e in SERVERS]}]),
     ]
     if arg["cloud"].lower() == "true":
-        actions.append(Node(
-            package="depth_image_proc", executable="point_cloud_xyzrgb_node", name="rviz_cloud",
-            parameters=[sim, {"exact_sync": True}],  # RGB and depth share stamps
-            remappings=[("rgb/image_rect_color", f"{c}/image_raw"),
-                        ("rgb/camera_info", f"{c}/camera_info"),
-                        ("depth_registered/image_rect", f"{c}/depth/image_raw"),
-                        ("points", f"{c}/points")]))
+        actions += _rviz_cloud(c, int(arg["cloud_decimation"]), sim)
     if arg["rviz"].lower() == "true":
         actions.append(Node(package="rviz2", executable="rviz2", arguments=["-d", rviz],
                             parameters=[sim]))
     return actions
+
+
+def _decimate(name, c, image_in, info_in, out, d, sim):
+    return Node(package="image_proc", executable="crop_decimate_node", name=name,
+                parameters=[sim, {"decimation_x": d, "decimation_y": d}],
+                remappings=[("in/image_raw", f"{c}/{image_in}"), ("in/camera_info", f"{c}/{info_in}"),
+                            ("out/image_raw", f"{c}/{out}/image_raw"),
+                            ("out/camera_info", f"{c}/{out}/camera_info")])
+
+
+def _rviz_cloud(c, d, sim):
+    """<camera>/points from RGB + depth, both decimated by d if d > 1."""
+    rgb, rgb_info, depth = "image_raw", "camera_info", "depth/image_raw"
+    actions = []
+    if d > 1:
+        actions = [_decimate("rviz_decimate_rgb", c, rgb, rgb_info, "rgb_rviz", d, sim),
+                   _decimate("rviz_decimate_depth", c, depth, "depth/camera_info", "depth_rviz", d, sim)]
+        rgb, rgb_info, depth = "rgb_rviz/image_raw", "rgb_rviz/camera_info", "depth_rviz/image_raw"
+    return actions + [Node(
+        package="depth_image_proc", executable="point_cloud_xyzrgb_node", name="rviz_cloud",
+        parameters=[sim, {"exact_sync": True}],  # RGB and depth share stamps
+        remappings=[("rgb/image_rect_color", f"{c}/{rgb}"), ("rgb/camera_info", f"{c}/{rgb_info}"),
+                    ("depth_registered/image_rect", f"{c}/{depth}"), ("points", f"{c}/points")])]
 
 
 def generate_launch_description():

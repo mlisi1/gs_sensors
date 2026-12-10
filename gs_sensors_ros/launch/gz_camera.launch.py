@@ -20,7 +20,8 @@ from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.substitutions import FindPackageShare
 
 ARGS = [
-    ("model", "", "Trained model: a .ply or a training output directory (required)"),
+    ("model", "", "Trained model: a .ply or a training output directory (or world_file)"),
+    ("world_file", "", "Ready-made world SDF instead of the template (gz_world.launch.py)"),
     ("camera_profile", "", "Front camera profile YAML (required)"),
     ("rear_profile", "", "Rear camera profile YAML; empty = no rear camera"),
     ("gs_frame_transform", "", "World -> model training frame JSON; empty = identity"),
@@ -49,7 +50,8 @@ def generate_launch_description():
         [DeclareLaunchArgument(name, default_value=default, description=doc)
          for name, default, doc in ARGS]
         + [include("gz_world.launch.py", {
-               "model": a["model"], "gs_frame_transform": a["gs_frame_transform"],
+               "model": a["model"], "world_file": a["world_file"],
+               "gs_frame_transform": a["gs_frame_transform"],
                "scene_options": a["scene_options"], "real_time_factor": a["real_time_factor"],
                "gui": a["gui"], "verbose": a["debug"]}),
            include("gz_robot.launch.py", {

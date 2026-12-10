@@ -75,7 +75,7 @@ Visualization Manager:
       Value: /plan
     Value: true
   - Class: rviz_default_plugins/Image
-    Enabled: true
+    Enabled: false
     Name: RGB
     Topic:
       Depth: 5
@@ -85,7 +85,7 @@ Visualization Manager:
       Value: /@ROBOT@/@CAMERA@/image_raw
     Value: true
   - Class: rviz_default_plugins/Image
-    Enabled: true
+    Enabled: false
     Max Value: 6000
     Min Value: 0
     Name: Depth
