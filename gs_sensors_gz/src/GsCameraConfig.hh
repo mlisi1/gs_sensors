@@ -64,8 +64,9 @@ struct GsCameraConfig
   /// actors, spawned objects) with a plain Ogre2 rgbd_camera the system
   /// creates on the same link, and merge it in by depth.
   bool overlay{false};
-  /// <overlay_timeout_ms>: how long a render waits for the overlay frame
-  /// with its own stamp before using the newest older one.
+  /// <overlay_timeout_ms>: how long an async render waits for the overlay
+  /// frame with its own stamp before using the newest older one. Sync
+  /// renders never wait (that frame can't arrive while the step is blocked).
   double overlayTimeoutMs{100.0};
 };
 

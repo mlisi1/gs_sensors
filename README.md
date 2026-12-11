@@ -289,7 +289,7 @@ in any GS world, and robots spawned later don't load anything:
 | model-loading options | the node's | Same names, values and defaults as the camera node's launch arguments ("Launch arguments" above): `iterations`, `sh_degree`, `compression_level`, `target_sh_degree`, `opacity_threshold`, `surfel_lowpass` (`auto`/`true`/`false`; must match how the model was trained), `culling_enabled`, `build_index`, `leaf_max` |
 | `ground_mesh`, `noground_mesh` | none | Spirula Studio's ground split of this model (`spirula mesh --ground-prompt`: `<base>_ground.ply`, `<base>_noground.ply`, training frame), both or neither. Cameras with `<overlay>` then render the ground as its own layer, so objects stand on the floor instead of sinking into it ("Moving objects" below). Labelling the splats takes ~9 s on a 5 M-splat model, the first time only (cached next to the octree index) |
 | `ground_max_distance` | `0.3` | Metres: a splat is ground if the nearest vertex of the two meshes within this distance is a ground vertex (or if it lies below the floor, z < 0) |
-| `python_threads` | `1` | Python threads rendering, each on its own CUDA stream, so `async` cameras' renders overlap (`sync` renders stay one at a time). Measured with 6 async D435s at 30 Hz on an RTX 5070 Laptop: 1 thread 139 frames/s in total (worst camera 17 Hz, 29% of due frames dropped), 3 threads 160 (worst 24 Hz, 19%), 4 no better. The GPU is the limit (~85% busy with one thread), so expect ~15-25% at best, and only with several cameras. Through the launch files: `scene_options:="python_threads=3"` |
+| `python_threads` | `1` | Python threads rendering, each on its own CUDA stream, so cameras' renders overlap (`sync` ones due in the same step too: the step then waits for the slowest, not the sum; 3 sync D435s in the 5 M Crosslab world: 13.1 Hz each vs 12.3 one at a time). Measured with 6 async D435s at 30 Hz on an RTX 5070 Laptop: 1 thread 139 frames/s in total (worst camera 17 Hz, 29% of due frames dropped), 3 threads 160 (worst 24 Hz, 19%), 4 no better. The GPU is the limit (~85% busy with one thread), so expect ~15-25% at best, and only with several cameras. Through the launch files: `scene_options:="python_threads=3"` |
 
 | `<gz:gs_camera>` element | Default | Meaning |
 |---|---|---|
@@ -303,7 +303,7 @@ in any GS world, and robots spawned later don't load anything:
 | `max_sigma`, `near_crossing` | off | Rasterizer options, as the camera node's |
 | `timing` | `auto` | `auto`, `sync` or `async`, see "Timing" |
 | `overlay` | `false` | Also show what the splat model doesn't contain (robots, spawned objects), rendered by Gazebo and merged by depth: see "Moving objects" |
-| `overlay_timeout_ms` | `100` | How long a render waits for the overlay frame with its own stamp before using the newest older one (at most two frames old) |
+| `overlay_timeout_ms` | `100` | How long an async render waits for the overlay frame with its own stamp before using the newest older one (at most two frames old). Sync renders don't wait: Gazebo renders a step's overlay only after the step, so they use the previous overlay frame |
 | `debug` | `false` | Timing log once a second, and the rendered pose on `<topic>/optical_pose` |
 
 The camera block must be `<gz:gs_camera>`: SDFormat only passes namespaced
@@ -401,7 +401,9 @@ frame paired with the overlay of its own stamp, latency ~20-30 ms
 (Gazebo's overlay render); a sphere lands within 0.07 px of its projection.
 Limits: Gazebo's lighting doesn't match the scan (no shadows on the
 splats); objects baked into the scan can't be moved or removed; in `sync`
-mode the step also waits for the overlay.
+mode the overlay is the previous overlay frame (one camera period old):
+Gazebo renders a step's overlay only after the step, which a sync render
+blocks.
 
 ### Topics
 

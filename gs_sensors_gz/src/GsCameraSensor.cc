@@ -218,17 +218,22 @@ bool GsCameraSensor::Update(const Duration &_now)
   }
   this->lastTiming = timing;
 
+  if (!this->worker)
+    this->worker = std::make_unique<RenderWorker>();
   if (timing == TimingMode::kSync)
   {
     // After an auto switch from async, the worker may still be rendering
-    // with the same backend and frame buffer.
-    if (this->worker)
-      this->worker->WaitIdle();
-    return this->RenderAndPublish(opticalPose, _now, due, false);
+    // with the same backend and frame buffer. Then on the worker, not
+    // here: GsCameraSystem starts every due sync camera before waiting
+    // for any (FinishSync), so with <python_threads> > 1 they render at
+    // once and the step waits for the slowest, not their sum.
+    this->worker->WaitIdle();
+    this->worker->TrySubmit([this, opticalPose, _now, due]
+        { this->RenderAndPublish(opticalPose, _now, due, false); });
+    this->syncInFlight = true;
+    return true;
   }
 
-  if (!this->worker)
-    this->worker = std::make_unique<RenderWorker>();
   // Pose and stamp are this step's snapshot; the frame lands later.
   const bool accepted = this->worker->TrySubmit([this, opticalPose, _now, due]
       { this->RenderAndPublish(opticalPose, _now, due, true); });
@@ -236,6 +241,14 @@ bool GsCameraSensor::Update(const Duration &_now)
     this->dropped.fetch_add(1, std::memory_order_relaxed);
   this->CountDueFrame(!accepted);
   return true;
+}
+
+void GsCameraSensor::FinishSync()
+{
+  if (!this->syncInFlight)
+    return;
+  this->worker->WaitIdle();
+  this->syncInFlight = false;
 }
 
 bool GsCameraSensor::RenderAndPublish(const gz::math::Pose3d &_opticalPose,
@@ -250,7 +263,12 @@ bool GsCameraSensor::RenderAndPublish(const gz::math::Pose3d &_opticalPose,
     const int64_t stampNs =
         std::chrono::duration_cast<std::chrono::nanoseconds>(_now).count();
     const auto period = int64_t(1e9 / this->UpdateRate());
-    switch (this->overlay->Get(stampNs, this->config.overlayTimeoutMs,
+    // Sync blocks the simulation step, and Gazebo only renders this step's
+    // overlay after the step: waiting would always time out (measured: the
+    // full timeout every frame, RTF 0.72 -> 0.22). Take what has arrived,
+    // the previous overlay frame (one camera period old) at worst.
+    const double timeoutMs = _async ? this->config.overlayTimeoutMs : 0.0;
+    switch (this->overlay->Get(stampNs, timeoutMs,
                                period / 4, 2 * period, this->overlayFrame))
     {
       case OverlaySource::Match::kExact:

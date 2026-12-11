@@ -202,6 +202,9 @@ void GsCameraSystem::PostUpdate(const gz::sim::UpdateInfo &_info,
       sensor->SetWorldPose(gz::sim::worldPose(entity, _ecm));
       sensor->Update(_info.simTime, false);
     }
+    // Sync frames were all started above; the step ends once they're out.
+    for (auto &[entity, sensor] : this->sensors)
+      sensor->FinishSync();
   }
   this->RemoveSensorEntities(_ecm);
 }

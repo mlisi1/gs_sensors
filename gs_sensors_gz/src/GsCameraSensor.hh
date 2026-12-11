@@ -40,10 +40,15 @@ public:
 
   bool Load(const sdf::Sensor &_sdf) override;
 
-  /// \brief Render and publish one frame stamped _now (sync), or hand it
-  /// to the worker (async). Called by the base class only when the sensor
-  /// is due (update_rate).
+  /// \brief Hand one frame stamped _now to the worker. Called by the base
+  /// class only when the sensor is due (update_rate). Sync: the caller must
+  /// call FinishSync() before the step ends (so several sync cameras render
+  /// at once); async: the frame lands later, or is dropped if busy.
   bool Update(const std::chrono::steady_clock::duration &_now) override;
+
+  /// \brief Wait for this step's sync frame, if any, to be published.
+  /// Never waits for an async frame.
+  void FinishSync();
 
   /// \brief Render twice at the current pose and discard the frames: the
   /// first renders pay CUDA/torch JIT (70-150 ms), so do it before the
@@ -77,7 +82,7 @@ private:
   using WallClock = std::chrono::steady_clock;
 
   /// \brief Render at _opticalPose and publish stamped _stamp. Runs on the
-  /// PostUpdate thread (sync) or the worker (async), never both.
+  /// worker, one frame at a time.
   bool RenderAndPublish(const gz::math::Pose3d &_opticalPose,
                         const Duration &_stamp, WallClock::time_point _due,
                         bool _async);
@@ -130,8 +135,11 @@ private:
   WallClock::time_point lastOverlaySeen{WallClock::now()};
   bool overlaySeenOnce{false};
 
-  /// Async only, started on the first Update(); destroyed first (declared
-  /// last) so no job outlives the members it uses.
+  /// A sync frame was handed to the worker this step (PostUpdate thread).
+  bool syncInFlight{false};
+
+  /// Started on the first Update(); destroyed first (declared last) so no
+  /// job outlives the members it uses.
   std::unique_ptr<RenderWorker> worker;
 };
 

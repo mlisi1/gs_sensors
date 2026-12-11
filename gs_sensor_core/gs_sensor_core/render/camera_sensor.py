@@ -157,8 +157,11 @@ def encode_depth(depth: np.ndarray, encoding: str) -> np.ndarray:
     ROS driver publishes; 0 stays 0, and depth beyond 65.535 m (not
     representable) becomes 0."""
     if encoding == "16UC1":
-        mm = np.rint(np.nan_to_num(depth, nan=0.0, posinf=0.0, neginf=0.0) * 1000.0)
-        mm[(mm < 0) | (mm > 65535)] = 0
+        with np.errstate(invalid="ignore"):
+            mm = np.multiply(depth, 1000.0)  # keeps float32 (rounding as before)
+            np.rint(mm, out=mm)
+            # One pass that also zeroes nan and +-inf: they fail both tests.
+            mm[~((mm >= 0) & (mm <= 65535))] = 0
         return np.ascontiguousarray(mm, dtype=np.uint16)
     if encoding == "32FC1":
         return np.ascontiguousarray(depth, dtype=np.float32)
