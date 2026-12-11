@@ -519,8 +519,15 @@ ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=robot2 x:=1.0 y:=0.5 \
 | `world_template` | `worlds/gs_world.sdf.in` | Your own template (keep its `@...@` fields) |
 | `world_file` | | A ready-made world, started as is instead of the template (then leave `model`, `gs_frame_transform`, `scene_options`, `world_template`, `real_time_factor` unset) |
 | `real_time_factor` | `1.0` | World RTF cap; `0` = as fast as possible (`timing` auto then picks sync) |
-| `gui` | `false` | Gazebo GUI (shows the robots, not the splats). Without it gz-sim runs with `--headless-rendering`, for `overlay` cameras |
+| `gui` | `false` | Gazebo GUI (shows the robots, not the splats). Without it gz-sim runs with `--headless-rendering`, for `overlay` cameras. With it, on a machine with NVIDIA's GLX library, gz-sim gets PRIME render offload (`__NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia`, unless you set them) so a hybrid-graphics laptop renders on the NVIDIA GPU |
 | `verbose` | `false` | gz-sim `-v 3`, so the plugin's load and `debug` messages show |
+
+**`GZ_IP`.** The launch files start every gz process (gz-sim, the bridges,
+the spawner) with `GZ_IP=127.0.0.1` unless `GZ_IP` is already set. Without
+it gz-transport may advertise on any interface; on a machine with
+disconnected Docker bridges `/clock` reached `gz topic` but not ROS for
+30 s to minutes in 3 of 4 launches. For a simulation spread over several
+machines, set `GZ_IP` yourself.
 
 The world (`worlds/gs_world.sdf.in`, a template) is a flat floor plus the
 plugin, plus the Sensors system and lighting for `overlay` cameras. The
@@ -552,7 +559,9 @@ visuals on the stand-in geometry, and optionally the ground split).
 | `world_frame` | `gs_world` | Root frame above `<robot>/odom` (identity); empty = none |
 
 The example robot is a diff-drive base with a camera on a 1.4 m mast (and
-an optional rear-facing one at the same height). Per robot, all on sim time
+an optional rear-facing one at the same height). Only its caster is
+frictionless; the body keeps Gazebo's default friction, so it doesn't drift
+or wedge against scene geometry it touches. Per robot, all on sim time
 (`/clock` comes from the world launch):
 
 | Topic | Type | |

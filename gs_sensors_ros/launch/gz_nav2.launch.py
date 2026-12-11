@@ -75,8 +75,10 @@ def _setup(context):
     if arg["cloud"].lower() == "true":
         actions += _rviz_cloud(c, int(arg["cloud_decimation"]), sim)
     if arg["rviz"].lower() == "true":
+        # With use_sim_time and /clock gone (the world stopped first), RViz
+        # ignores SIGINT; it ends on SIGTERM, so don't wait the default 5 s.
         actions.append(Node(package="rviz2", executable="rviz2", arguments=["-d", rviz],
-                            parameters=[sim]))
+                            parameters=[sim], sigterm_timeout="1"))
     return actions
 
 

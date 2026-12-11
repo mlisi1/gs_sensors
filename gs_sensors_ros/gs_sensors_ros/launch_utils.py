@@ -1,6 +1,7 @@
 """Small helpers shared by the Gazebo launch files (no ROS imports)."""
 from __future__ import annotations
 
+import ctypes.util
 import os
 import tempfile
 
@@ -33,3 +34,24 @@ def fill_template(template: str, fields: dict[str, str], out_name: str) -> str:
     with open(path, "w") as f:
         f.write(text)
     return path
+
+
+def gz_env() -> dict[str, str]:
+    """Environment for every gz process (gz sim, ros_gz_bridge, create):
+    GZ_IP=127.0.0.1 unless already set. Otherwise gz-transport may advertise
+    on whichever interface it picks (on a machine with down Docker bridges,
+    one of those): /clock then reached `gz topic` but not ros_gz_bridge for
+    30 s to minutes (3 of 4 launches; 127.0.0.1: 10 of 11 fine). Set GZ_IP
+    yourself for a simulation spread over several machines."""
+    return {} if os.environ.get("GZ_IP") else {"GZ_IP": "127.0.0.1"}
+
+
+def gui_env() -> dict[str, str]:
+    """For the Gazebo GUI on a hybrid-graphics laptop: render on the NVIDIA
+    GPU (PRIME render offload), not the integrated one. Only when NVIDIA's
+    GLX library is installed (the variables break GLX without it) and the
+    user hasn't set them."""
+    if not ctypes.util.find_library("GLX_nvidia"):
+        return {}
+    env = {"__NV_PRIME_RENDER_OFFLOAD": "1", "__GLX_VENDOR_LIBRARY_NAME": "nvidia"}
+    return {} if any(k in os.environ for k in env) else env

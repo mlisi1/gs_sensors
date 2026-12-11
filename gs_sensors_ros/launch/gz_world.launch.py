@@ -20,7 +20,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
-from gs_sensors_ros.launch_utils import abs_path, option_elements
+from gs_sensors_ros.launch_utils import abs_path, gui_env, gz_env, option_elements
 
 ARGS = [
     ("model", "", "Trained model: a .ply or a training output directory (required)"),
@@ -46,13 +46,15 @@ def _setup(context):
         world_path = _fill_world_template(arg, context)
 
     # --headless-rendering: overlay cameras (Ogre2) render via EGL, no display.
-    cmd = (["gz", "sim", "-r"] + ([] if arg["gui"].lower() == "true"
-                                  else ["-s", "--headless-rendering"])
+    gui = arg["gui"].lower() == "true"
+    cmd = (["gz", "sim", "-r"] + ([] if gui else ["-s", "--headless-rendering"])
            + (["-v", "3"] if arg["verbose"].lower() == "true" else []) + [world_path])
+    env = gz_env()
     return [
-        ExecuteProcess(cmd=cmd, output="screen", on_exit=Shutdown()),
+        ExecuteProcess(cmd=cmd, output="screen", on_exit=Shutdown(),
+                       additional_env={**env, **(gui_env() if gui else {})}),
         Node(package="ros_gz_bridge", executable="parameter_bridge", name="gs_clock_bridge",
-             output="screen", parameters=[{"use_sim_time": True}],
+             output="screen", parameters=[{"use_sim_time": True}], additional_env=env,
              arguments=["/clock@rosgraph_msgs/msg/Clock[gz.msgs.Clock"]),
     ]
 

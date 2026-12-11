@@ -30,7 +30,7 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.substitutions import FindPackageShare
 
-from gs_sensors_ros.launch_utils import abs_path
+from gs_sensors_ros.launch_utils import abs_path, gz_env
 
 ARGS = [
     ("robot_name", "robot", "Model name, ROS namespace and TF frame prefix"),
@@ -103,12 +103,12 @@ def _setup(context):
         Node(package="robot_state_publisher", executable="robot_state_publisher", namespace=ns,
              output="screen",
              parameters=[sim_time, {"robot_description": description, "frame_prefix": f"{robot}/"}]),
-        Node(package="ros_gz_sim", executable="create", output="screen",
+        Node(package="ros_gz_sim", executable="create", output="screen", additional_env=gz_env(),
              arguments=["-name", robot, "-topic", f"{ns}/robot_description",
                         "-x", arg["x"], "-y", arg["y"], "-z", arg["z"], "-Y", arg["yaw"]]),
         Node(package="ros_gz_bridge", executable="parameter_bridge", name="gs_robot_bridge",
              namespace=ns, output="screen", parameters=[sim_time], arguments=bridge_args,
-             remappings=remaps),
+             remappings=remaps, additional_env=gz_env()),
     ]
 
 
