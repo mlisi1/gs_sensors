@@ -38,6 +38,9 @@ private:
   CameraModel camera;
   uint64_t totalSplats{0};
   std::string sensorName;
+  /// The Python thread (and CUDA stream) this camera always runs on.
+  unsigned int lane{0};
+  bool hasLane{false};
   /// Keeps the scene alive while this camera renders from it.
   std::shared_ptr<PythonScene> scene;
 };

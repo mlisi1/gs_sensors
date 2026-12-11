@@ -33,6 +33,9 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
   backend->impl = std::make_unique<Impl>();
   backend->sensorName = _sensorName;
   backend->scene = _scene;
+  backend->lane = python.AcquireLane();
+  backend->hasLane = true;
+  const unsigned int lane = backend->lane;
   Impl &impl = *backend->impl;
   CameraModel &cam = backend->camera;
   uint64_t &totalSplats = backend->totalSplats;
@@ -59,8 +62,8 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
                   _config.renderOptions.end()))));
 
       totalSplats = impl.pipeline.attr("total_splats").cast<uint64_t>();
-      // Later renders may run on another Python thread's CUDA stream: let
-      // what was uploaded on this one finish first.
+      // This camera renders on its own lane, but what it uploaded (and
+      // may share with other cameras) must not race their streams.
       SyncCuda();
       py::object profile = impl.pipeline.attr("profile");
       cam.width = profile.attr("width").cast<uint32_t>();
@@ -82,7 +85,7 @@ std::unique_ptr<PythonBackend> PythonBackend::Create(
       cam.canvasFy = canvas.attr("fy").cast<double>();
       cam.canvasCx = canvas.attr("cx").cast<double>();
       cam.canvasCy = canvas.attr("cy").cast<double>();
-    });
+    }, lane);
   }
   catch (const std::exception &_e)
   {
@@ -101,8 +104,11 @@ PythonBackend::~PythonBackend()
   if (this->impl)
   {
     Impl &impl = *this->impl;
-    PythonThread::Instance().Call([&impl] { impl.pipeline = py::object(); });
+    PythonThread::Instance().Call([&impl] { impl.pipeline = py::object(); },
+                                  this->lane);
   }
+  if (this->hasLane)
+    PythonThread::Instance().ReleaseLane(this->lane);
 }
 
 bool PythonBackend::Render(const gz::math::Pose3d &_pose, GsFrame &_frame,
@@ -121,7 +127,7 @@ bool PythonBackend::Render(const gz::math::Pose3d &_pose, GsFrame &_frame,
       splats = this->impl->pipeline.attr("render_begin")(
           py::make_tuple(p.X(), p.Y(), p.Z()),
           py::make_tuple(q.X(), q.Y(), q.Z(), q.W()));
-    });
+    }, this->lane);
     const OverlayFrame *overlay = _overlay ? _overlay() : nullptr;
     PythonThread::Instance().Call([&]
     {
@@ -173,7 +179,7 @@ bool PythonBackend::Render(const gz::math::Pose3d &_pose, GsFrame &_frame,
       _frame.numRendered = out[2].cast<uint64_t>();
       _frame.renderSeconds = out[3].cast<double>();
       _frame.overlayPixels = out[4].cast<uint64_t>();
-    });
+    }, this->lane);
   }
   catch (const std::exception &_e)
   {

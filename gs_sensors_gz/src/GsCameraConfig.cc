@@ -173,7 +173,8 @@ std::optional<GsSceneConfig> ParseGsSceneConfig(
   if (_pluginElem->HasElement("gs_frame_transform"))
     ok &= RequiredPath(_pluginElem, "gs_frame_transform", where,
                        cfg.gsFrameTransform);
-  const int threads = _pluginElem->Get<int>("python_threads", 1).first;
+  const int threads = _pluginElem->Get<int>("python_threads",
+      static_cast<int>(kDefaultPythonThreads)).first;
   if (threads < 1 || threads > 16)
   {
     gzerr << where << "<python_threads> must be 1-16, got [" << threads

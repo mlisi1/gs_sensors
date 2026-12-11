@@ -31,6 +31,11 @@ enum class TimingMode
 /// and validates them (CameraSensorOptions.from_strings).
 using OptionList = std::vector<std::pair<std::string, std::string>>;
 
+/// <python_threads> when unset. With 3 cameras in the 5 M Crosslab world:
+/// +11-12% frames in total for ~0.9 GB more VRAM; one camera uses one
+/// thread only, so it costs nothing there (docs/phase2_plan.md).
+constexpr unsigned int kDefaultPythonThreads = 3;
+
 /// \brief The scene, from the GsCameraSystem <plugin> block in the world:
 /// the model every gs_camera in the world renders.
 struct GsSceneConfig
@@ -42,8 +47,9 @@ struct GsSceneConfig
   /// Model loading options (opacity_threshold, culling_enabled, ...).
   OptionList options;
   /// <python_threads>: Python threads rendering (each on its own CUDA
-  /// stream), so async cameras' renders overlap. 1 = one at a time.
-  unsigned int pythonThreads{1};
+  /// stream, each camera pinned to one), so cameras' renders overlap.
+  /// 1 = one at a time.
+  unsigned int pythonThreads{kDefaultPythonThreads};
 };
 
 /// \brief Settings from a sensor's <gz:gs_camera>. The plugin reads the

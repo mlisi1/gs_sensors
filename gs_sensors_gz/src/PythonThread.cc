@@ -3,12 +3,16 @@
 #include <dlfcn.h>
 
 #include <condition_variable>
+#include <cstdlib>
 #include <deque>
 #include <exception>
 #include <future>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include <gz/common/Console.hh>
 #include <pybind11/embed.h>
@@ -50,15 +54,21 @@ void PythonThread::ReturnBorrowedGil()
 
 struct PythonThread::Impl
 {
-  std::mutex mutex;
-  std::condition_variable cv;
-  std::deque<std::packaged_task<void()>> tasks;
+  /// One per thread: its queue and how many cameras use it.
+  struct Lane
+  {
+    std::condition_variable cv;
+    std::deque<std::packaged_task<void()>> tasks;
+    unsigned int cameras{0};
+  };
+  std::mutex mutex;  // guards every lane
+  std::vector<std::unique_ptr<Lane>> lanes;
 };
 
 namespace
 {
 std::mutex gCountMutex;
-unsigned int gThreadCount = 1;
+unsigned int gThreadCount = 1;  // GsCameraSystem sets it
 bool gStarted = false;
 
 /// Give this thread its own CUDA stream (torch's current stream is per
@@ -116,6 +126,17 @@ PythonThread::PythonThread() : impl(new Impl)
   // The new threads may need the GIL to start (when gz-sim already started
   // the interpreter): let go of it first if this thread holds it.
   BorrowGilIfHeld();
+  // Every busy CUDA stream grows its own torch memory pool; expandable
+  // segments keep that small (3 streams, cameras turning: 3.1 GB reserved
+  // instead of 6.7). Read by torch at its first CUDA allocation, so it
+  // also works when gz-sim started the interpreter. A user's value wins.
+  if (count > 1 && setenv("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True", 0) == 0 &&
+      std::string(std::getenv("PYTORCH_CUDA_ALLOC_CONF")) == "expandable_segments:True")
+  {
+    gzmsg << "gs_camera: PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True\n";
+  }
+  for (unsigned int i = 0; i < count; ++i)
+    this->impl->lanes.push_back(std::make_unique<Impl::Lane>());
   // Started one after another: the first one starts (or adopts) the
   // interpreter, the others attach to it.
   this->ok = true;
@@ -160,12 +181,13 @@ PythonThread::PythonThread() : impl(new Impl)
       state = PyEval_SaveThread();
       started.set_value(true);
 
+      Impl::Lane &lane = *this->impl->lanes[i];
       std::unique_lock<std::mutex> lock(this->impl->mutex);
       while (true)
       {
-        this->impl->cv.wait(lock, [this] { return !this->impl->tasks.empty(); });
-        auto task = std::move(this->impl->tasks.front());
-        this->impl->tasks.pop_front();
+        lane.cv.wait(lock, [&lane] { return !lane.tasks.empty(); });
+        auto task = std::move(lane.tasks.front());
+        lane.tasks.pop_front();
         lock.unlock();
         PyEval_RestoreThread(state);
         task();  // exceptions are stored in the task's future
@@ -179,7 +201,28 @@ PythonThread::PythonThread() : impl(new Impl)
     gzmsg << "gs_camera: " << count << " Python threads, one CUDA stream each.\n";
 }
 
-void PythonThread::Call(const std::function<void()> &_fn)
+unsigned int PythonThread::AcquireLane()
+{
+  std::lock_guard<std::mutex> lock(this->impl->mutex);
+  unsigned int best = 0;
+  for (unsigned int i = 1; i < this->impl->lanes.size(); ++i)
+  {
+    if (this->impl->lanes[i]->cameras < this->impl->lanes[best]->cameras)
+      best = i;
+  }
+  if (!this->impl->lanes.empty())
+    ++this->impl->lanes[best]->cameras;
+  return best;
+}
+
+void PythonThread::ReleaseLane(unsigned int _lane)
+{
+  std::lock_guard<std::mutex> lock(this->impl->mutex);
+  if (_lane < this->impl->lanes.size() && this->impl->lanes[_lane]->cameras > 0)
+    --this->impl->lanes[_lane]->cameras;
+}
+
+void PythonThread::Call(const std::function<void()> &_fn, unsigned int _lane)
 {
   // Waiting while holding the GIL would deadlock the Python thread.
   BorrowGilIfHeld();
@@ -197,11 +240,14 @@ void PythonThread::Call(const std::function<void()> &_fn)
     }
   });
   auto done = task.get_future();
+  if (this->impl->lanes.empty())
+    throw std::runtime_error("gs_camera: no Python thread is running");
+  Impl::Lane &lane = *this->impl->lanes[_lane % this->impl->lanes.size()];
   {
     std::lock_guard<std::mutex> lock(this->impl->mutex);
-    this->impl->tasks.push_back(std::move(task));
+    lane.tasks.push_back(std::move(task));
   }
-  this->impl->cv.notify_one();
+  lane.cv.notify_one();
   done.get();
 }
 }  // namespace gs_sensors_gz
