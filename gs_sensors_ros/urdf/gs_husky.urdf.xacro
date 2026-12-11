@@ -1,0 +1,173 @@
+<?xml version="1.0"?>
+<!--
+  Clearpath Husky (A200) for gs_sensors: Clearpath's own base, wheels, top
+  plate, bumpers and 510 mm sensor arch (clearpath_platform_description,
+  needed at build and run time), with a RealSense D435 on the arch
+  (realsense2_description's model and frames) rendered as a gs_camera, and
+  optionally a second one facing backwards. The cameras sit ~0.88 m above
+  the ground: higher than the TurtleBot 4's 0.34 m, still below a handheld
+  capture's ~1.4 m.
+
+  The base is gz DiffDrive over the four wheels (skid steer, with
+  Clearpath's wheel_separation_multiplier) and ground-truth odometry, as in gs_robot.urdf.xacro, not Clearpath's
+  ros2_control stack. No LiDAR, so <overlay> works.
+
+  Spawn it with gz_robot.launch.py:
+    robot_xacro:=$(ros2 pkg prefix gs_sensors_ros)/share/gs_sensors_ros/urdf/gs_husky.urdf.xacro
+    front_profile:=config/camera_profiles/realsense_d435.yaml
+  (camera front_camera, + rear_camera with rear_profile: the default
+  bridging, and gz_nav2.launch.py, work unchanged).
+
+  Args: as gs_robot.urdf.xacro (robot_name, front_profile, rear_profile,
+  timing, supersample, sensor_noise, debug, overlay).
+-->
+<robot name="gs_husky" xmlns:xacro="http://www.ros.org/wiki/xacro" xmlns:gz="http://gazebosim.org/schema">
+  <xacro:arg name="robot_name" default="husky"/>
+  <xacro:arg name="front_profile" default=""/>
+  <xacro:arg name="rear_profile" default=""/>
+  <xacro:arg name="timing" default="auto"/>
+  <xacro:arg name="supersample" default="2"/>
+  <xacro:arg name="sensor_noise" default="true"/>
+  <xacro:arg name="debug" default="false"/>
+  <xacro:arg name="overlay" default="false"/>
+  <xacro:property name="name" value="$(arg robot_name)"/>
+  <xacro:property name="rear_profile" value="$(arg rear_profile)"/>
+  <xacro:property name="M_PI" value="3.14159"/>
+
+  <xacro:include filename="gs_camera.xacro"/>
+  <xacro:include filename="$(find clearpath_platform_description)/urdf/a200/drivetrain/wheels/outdoor.urdf.xacro"/>
+  <xacro:include filename="$(find clearpath_platform_description)/urdf/a200/attachments/top_plate.urdf.xacro"/>
+  <xacro:include filename="$(find clearpath_platform_description)/urdf/a200/attachments/bumper.urdf.xacro"/>
+  <xacro:include filename="$(find clearpath_platform_description)/urdf/a200/attachments/sensor_arch.urdf.xacro"/>
+  <xacro:include filename="$(find realsense2_description)/urdf/_d435.urdf.xacro"/>
+
+  <xacro:macro name="camera_options">
+    <timing>$(arg timing)</timing>
+    <supersample>$(arg supersample)</supersample>
+    <sensor_noise>$(arg sensor_noise)</sensor_noise>
+    <debug>$(arg debug)</debug>
+    <overlay>$(arg overlay)</overlay>
+  </xacro:macro>
+
+  <!-- A200 base (a200.urdf.xacro). -->
+  <xacro:property name="base_x_size" value="0.98740000"/>
+  <xacro:property name="base_y_size" value="0.57090000"/>
+  <xacro:property name="base_z_size" value="0.24750000"/>
+  <xacro:property name="wheel_base" value="0.5120"/>
+  <xacro:property name="wheel_track" value="0.555"/>
+  <xacro:property name="wheel_vertical_offset" value="0.03282"/>
+
+  <link name="base_footprint"/>
+  <joint name="base_footprint_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${a200_outdoor_wheel_radius - wheel_vertical_offset}"/>
+  </joint>
+  <link name="base_link">
+    <visual>
+      <geometry><mesh filename="package://clearpath_platform_description/meshes/a200/base_link.dae"/></geometry>
+    </visual>
+    <visual>
+      <geometry><mesh filename="package://clearpath_platform_description/meshes/a200/top_chassis.dae"/></geometry>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${base_z_size/4}"/>
+      <geometry><box size="${base_x_size} ${base_y_size} ${base_z_size/2}"/></geometry>
+    </collision>
+    <collision>
+      <origin xyz="0 0 ${base_z_size*3/4-0.01}"/>
+      <geometry><box size="${base_x_size*4/5} ${base_y_size} ${base_z_size/2-0.02}"/></geometry>
+    </collision>
+    <inertial>
+      <mass value="46.034"/>
+      <origin xyz="-0.00065 -0.085 0.062"/>
+      <inertia ixx="0.6022" ixy="-0.02364" ixz="-0.1197" iyy="1.7386" iyz="-0.001544" izz="2.0296"/>
+    </inertial>
+  </link>
+
+  <xacro:a200_outdoor_wheel prefix="front_left">
+    <origin xyz="${wheel_base/2} ${wheel_track/2} ${wheel_vertical_offset}"/>
+  </xacro:a200_outdoor_wheel>
+  <xacro:a200_outdoor_wheel prefix="front_right">
+    <origin xyz="${wheel_base/2} ${-wheel_track/2} ${wheel_vertical_offset}"/>
+  </xacro:a200_outdoor_wheel>
+  <xacro:a200_outdoor_wheel prefix="rear_left">
+    <origin xyz="${-wheel_base/2} ${wheel_track/2} ${wheel_vertical_offset}"/>
+  </xacro:a200_outdoor_wheel>
+  <xacro:a200_outdoor_wheel prefix="rear_right">
+    <origin xyz="${-wheel_base/2} ${-wheel_track/2} ${wheel_vertical_offset}"/>
+  </xacro:a200_outdoor_wheel>
+
+  <!-- Mounts and attachments of Clearpath's default A200. -->
+  <link name="default_mount"/>
+  <joint name="default_mount_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="default_mount"/>
+    <origin xyz="0 0 0.224"/>
+  </joint>
+  <link name="front_bumper_mount"/>
+  <joint name="front_bumper_mount_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="front_bumper_mount"/>
+    <origin xyz="0.406 0 0.091"/>
+  </joint>
+  <link name="rear_bumper_mount"/>
+  <joint name="rear_bumper_mount_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="rear_bumper_mount"/>
+    <origin xyz="-0.406 0 0.091" rpy="0 0 ${M_PI}"/>
+  </joint>
+  <xacro:top_plate name="top_plate"><origin xyz="0 0 0"/></xacro:top_plate>
+  <xacro:bumper name="front_bumper" parent_link="front_bumper_mount"><origin xyz="0 0 0"/></xacro:bumper>
+  <xacro:bumper name="rear_bumper" parent_link="rear_bumper_mount"><origin xyz="0 0 0"/></xacro:bumper>
+  <xacro:sensor_arch name="sensor_arch" model="sensor_arch_510"><origin xyz="0 0 0"/></xacro:sensor_arch>
+
+  <!-- D435s on the arch's mount, with realsense2_description's nominal
+       imager frames (a real robot's driver publishes them instead); the
+       gs_camera sits on the colour imager (camera_color_frame), its
+       optical frame where camera_color_optical_frame is. -->
+  <xacro:sensor_d435 parent="sensor_arch_mount" name="camera" use_nominal_extrinsics="true">
+    <origin xyz="0 0 0"/>
+  </xacro:sensor_d435>
+  <xacro:gs_camera name="front_camera" parent="camera_color_frame" xyz="0 0 0" rpy="0 0 0"
+                   profile="$(arg front_profile)" topic="/${name}/front_camera" frame_prefix="${name}/">
+    <options><xacro:camera_options/></options>
+  </xacro:gs_camera>
+  <xacro:if value="${rear_profile != ''}">
+    <xacro:sensor_d435 parent="sensor_arch_mount" name="rear_camera_rs" use_nominal_extrinsics="true">
+      <origin xyz="0 0 0" rpy="0 0 ${M_PI}"/>
+    </xacro:sensor_d435>
+    <xacro:gs_camera name="rear_camera" parent="rear_camera_rs_color_frame" xyz="0 0 0" rpy="0 0 0"
+                     profile="${rear_profile}" topic="/${name}/rear_camera" frame_prefix="${name}/">
+      <options><xacro:camera_options/></options>
+    </xacro:gs_camera>
+  </xacro:if>
+
+  <gazebo>
+    <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+      <left_joint>front_left_wheel_joint</left_joint>
+      <left_joint>rear_left_wheel_joint</left_joint>
+      <right_joint>front_right_wheel_joint</right_joint>
+      <right_joint>rear_right_wheel_joint</right_joint>
+      <!-- Skid steer: Clearpath's diff_4wd controller config
+           (clearpath_control, a200) scales the track by 1.875 so turns
+           follow cmd_vel despite the wheels scrubbing. -->
+      <wheel_separation>${wheel_track * 1.875}</wheel_separation>
+      <wheel_radius>${a200_outdoor_wheel_radius}</wheel_radius>
+      <topic>/${name}/cmd_vel</topic>
+      <odom_topic>/${name}/wheel_odom</odom_topic>
+      <tf_topic>/${name}/wheel_tf</tf_topic>
+    </plugin>
+    <plugin filename="gz-sim-odometry-publisher-system" name="gz::sim::systems::OdometryPublisher">
+      <odom_frame>${name}/odom</odom_frame>
+      <robot_base_frame>${name}/base_footprint</robot_base_frame>
+      <odom_topic>/${name}/odom</odom_topic>
+      <tf_topic>/${name}/tf</tf_topic>
+      <odom_publish_frequency>100</odom_publish_frequency>
+      <dimensions>3</dimensions>
+    </plugin>
+    <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+      <topic>/${name}/joint_states</topic>
+    </plugin>
+  </gazebo>
+</robot>

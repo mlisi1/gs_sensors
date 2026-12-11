@@ -587,6 +587,23 @@ Topics `/tb1/oakd_rgb_camera/...` as above, `/tb1/scan` (`LaserScan`,
 frame `tb1/rplidar_link`, 5.5 Hz: Slamtec's typical scan rate; xacro arg
 `lidar_rate`).
 
+**Clearpath Husky.** `urdf/gs_husky.urdf.xacro` is Clearpath's A200 (base,
+wheels, top plate, bumpers, 510 mm sensor arch; needs
+`ros-jazzy-clearpath-platform-description`) with a RealSense D435 on the
+arch (`realsense2_description`'s model and nominal frames) as a gs_camera,
+and optionally a second one facing backwards: cameras at ~0.88 m, between
+the TurtleBot 4's 0.34 m and a handheld capture's ~1.4 m. Gazebo DiffDrive
+over the four wheels (skid steer), ground-truth odometry, no LiDAR, so
+`overlay` works. Its cameras are `front_camera` / `rear_camera` like the
+example robot's, so the default bridging and `gz_nav2.launch.py` need no
+extra arguments:
+
+```bash
+ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=husky1 \
+    robot_xacro:=$(ros2 pkg prefix gs_sensors_ros)/share/gs_sensors_ros/urdf/gs_husky.urdf.xacro \
+    front_profile:=config/camera_profiles/realsense_d435.yaml
+```
+
 `odom` is ground truth (gz-sim's OdometryPublisher): the world frame, with
 no drift. So the launch file also publishes an identity `gs_world ->
 <robot>/odom`, putting every robot under one root (RViz fixed frame

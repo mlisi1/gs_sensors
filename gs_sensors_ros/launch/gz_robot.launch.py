@@ -16,6 +16,7 @@ TF with `robot_name/` as frame prefix. Under /<robot_name>:
       front_profile:=config/camera_profiles/realsense_d435.yaml x:=1.0
 A TurtleBot 4 (urdf/gs_turtlebot4.urdf.xacro) instead: robot_xacro:=<that>
 cameras:=oakd_rgb_camera lidars:=scan front_profile:=.../oakd_pro.yaml.
+A Clearpath Husky with D435s at ~0.88 m: robot_xacro:=urdf/gs_husky.urdf.xacro.
 See README "Gazebo plugin".
 """
 from __future__ import annotations
