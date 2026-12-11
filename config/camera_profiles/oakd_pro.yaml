@@ -1,0 +1,29 @@
+# Luxonis OAK-D Pro color camera (IMX378), 640x480 @ 30 Hz: the TurtleBot 4
+# (standard) camera, used by urdf/gs_turtlebot4.urdf.xacro.
+#
+# No per-unit calibration is public for this camera, so fx/fy come from
+# Luxonis's published field of view (docs.luxonis.com/hardware/products/
+# OAK-D Pro, "Fixed Focus" variant: DFOV/HFOV/VFOV 82/69/55 deg on the
+# 4056x3040 sensor), scaled to a 4:3 640x480 output that keeps the full
+# field of view: fx = fy = 320 / tan(69/2 deg) = 465.6 px, which gives
+# VFOV 54.5 deg (55 in the spec). The Auto Focus variant is listed at
+# HFOV 66 / VFOV 54, which no square-pixel pinhole fits together
+# (66 deg -> 52 deg vertical), so the fixed-focus numbers are used.
+# Principal point at the image centre (CameraInfo convention: pixel
+# centres at integer coordinates). Ideal pinhole, no distortion: for a
+# specific unit, copy its /oakd/rgb/camera_info K, D and distortion_model.
+width: 640
+height: 480
+fx: 465.6029
+fy: 465.6029
+cx: 319.5
+cy: 239.5
+frame_id: oakd_rgb_camera_optical_frame
+update_rate: 30.0
+# depthai-ros publishes depth as 16-bit integer millimetres.
+depth_encoding: 16UC1
+# No depth_noise section: Luxonis documents the stereo pair (OV9282,
+# 1280x800, HFOV 80 deg, baseline 75 mm, ideal range ~0.8-12 m) and its
+# accuracy only as median absolute error bounds (< 2 % below 4 m, < 4 % at
+# 4-7 m, < 6 % at 7-10 m), not as a subpixel RMS, so depth is rendered
+# noise-free.

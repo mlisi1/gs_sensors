@@ -546,6 +546,7 @@ visuals on the stand-in geometry, and optionally the ground split).
 | `overlay` | `false` | Other robots and spawned objects in the images ("Moving objects") |
 | `robot_xacro` | `urdf/gs_robot.urdf.xacro` | Your own robot (it gets these arguments as xacro args) |
 | `cameras` | front (+ rear) | gs_camera sensor names to bridge, for your own robot |
+| `lidars` | | gz lidar topics under `/<robot>` to bridge as `LaserScan`, space-separated (e.g. `scan`) |
 | `world_frame` | `gs_world` | Root frame above `<robot>/odom` (identity); empty = none |
 
 The example robot is a diff-drive base with a camera on a 1.4 m mast (and
@@ -559,6 +560,30 @@ an optional rear-facing one at the same height). Per robot, all on sim time
 | `/<robot>/<camera>/camera_info`, `.../depth/camera_info` | `CameraInfo` | Same message, twice |
 | `/tf` | | `gs_world -> <robot>/odom -> <robot>/base_footprint -> <robot>/base_link -> <robot>/<camera>_link -> <robot>/<camera>_optical_frame` |
 | `/<robot>/cmd_vel` (in), `/<robot>/odom`, `/<robot>/joint_states` | | |
+
+**TurtleBot 4.** `urdf/gs_turtlebot4.urdf.xacro` is the standard
+TurtleBot 4 with the official meshes, sensor poses and frame names (needs
+`ros-jazzy-turtlebot4-description` and `ros-jazzy-irobot-create-description`).
+Its OAK-D Pro color camera is a gs_camera
+(`config/camera_profiles/oakd_pro.yaml`: pinhole from Luxonis's published
+FOV, no per-unit calibration, noise-free depth). Its RPLIDAR A1 is a
+Gazebo `gpu_lidar`, which sees only visuals: the world needs a visual for
+its scene (gs2sdf's `world.sdf` has one), and since overlay cameras would
+see that visual too, this robot has no `overlay`. The base is gz DiffDrive,
+not the Create 3's own stack (no bumper, cliff, dock or IR sensors). The
+camera is at the upstream height, ~0.34 m, well below a handheld capture's
+~1.4 m, so expect splats seen from below their training views.
+
+```bash
+ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=tb1 \
+    robot_xacro:=$(ros2 pkg prefix gs_sensors_ros)/share/gs_sensors_ros/urdf/gs_turtlebot4.urdf.xacro \
+    front_profile:=config/camera_profiles/oakd_pro.yaml \
+    cameras:=oakd_rgb_camera lidars:=scan
+```
+
+Topics `/tb1/oakd_rgb_camera/...` as above, `/tb1/scan` (`LaserScan`,
+frame `tb1/rplidar_link`, 5.5 Hz: Slamtec's typical scan rate; xacro arg
+`lidar_rate`).
 
 `odom` is ground truth (gz-sim's OdometryPublisher): the world frame, with
 no drift. So the launch file also publishes an identity `gs_world ->

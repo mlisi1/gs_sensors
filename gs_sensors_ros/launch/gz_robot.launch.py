@@ -7,12 +7,15 @@ TF with `robot_name/` as frame prefix. Under /<robot_name>:
 
   <camera>/image_raw, <camera>/depth/image_raw (16UC1 / 32FC1),
   <camera>/camera_info, <camera>/depth/camera_info   for each camera
+  <lidar> (sensor_msgs/LaserScan)                     for each of `lidars`
   cmd_vel (in), odom (ground truth), joint_states, robot_description
   /tf: gs_world -> <robot_name>/odom -> <robot_name>/base_footprint -> ...
        -> <robot_name>/<camera>_optical_frame
 
   ros2 launch gs_sensors_ros gz_robot.launch.py robot_name:=robot1 \\
       front_profile:=config/camera_profiles/realsense_d435.yaml x:=1.0
+A TurtleBot 4 (urdf/gs_turtlebot4.urdf.xacro) instead: robot_xacro:=<that>
+cameras:=oakd_rgb_camera lidars:=scan front_profile:=.../oakd_pro.yaml.
 See README "Gazebo plugin".
 """
 from __future__ import annotations
@@ -46,6 +49,8 @@ ARGS = [
                         "every argument above as a xacro arg"),
     ("cameras", "", "gs_camera sensor names to bridge, space-separated; empty = "
                     "front_camera (+ rear_camera with rear_profile)"),
+    ("lidars", "", "gz lidar topics under /<robot_name> to bridge as LaserScan, "
+                   "space-separated (e.g. scan); empty = none"),
     ("world_frame", "gs_world", "Publish world_frame -> <robot_name>/odom (identity: odom is "
                                 "ground truth), one TF root for all robots; empty = don't"),
 ]
@@ -84,6 +89,8 @@ def _setup(context):
         # camera_info -> depth/camera_info.
         actions.append(Node(package="gs_sensors_ros", executable="depth_relabel", namespace=c,
                             name="depth_relabel", output="screen", parameters=[sim_time]))
+    for lidar in arg["lidars"].split():
+        bridge_args.append(f"{ns}/{lidar}@sensor_msgs/msg/LaserScan[gz.msgs.LaserScan")
     if arg["world_frame"]:
         # odom is ground truth (OdometryPublisher: world pose), so it *is*
         # the world frame; this joins every robot's tree under one root.
