@@ -682,8 +682,23 @@ install them for this example (`sudo apt install ros-jazzy-navigation2`).
 | `decimation` | `4` | Depth decimation for Nav2's cloud, both axes |
 | `cloud` | `true` | Colored cloud `<camera>/points` for RViz |
 | `cloud_decimation` | `2` | Its decimation, both axes; `1` = full resolution |
+| `robot_radius` | `0.3` | Costmap robot radius (m), used when `footprint` is empty |
+| `footprint` | empty | Costmap footprint polygon in `<robot>/base_footprint`, e.g. `"[[0.5,0.3],[0.5,-0.3],[-0.5,-0.3],[-0.5,0.3]]"`; empty = the `robot_radius` circle |
 | `rviz` | `true` | Start RViz (`config/nav2/nav2.rviz.in`) |
-| `params_template` | `config/nav2/nav2_params.yaml.in` | Your own Nav2 params; `@ROBOT@`, `@CAMERA@`, `@WORLD_FRAME@` are filled in |
+| `params_template` | `config/nav2/nav2_params.yaml.in` | Your own Nav2 params; `@ROBOT@`, `@CAMERA@`, `@WORLD_FRAME@`, `@ROBOT_RADIUS@`, `@FOOTPRINT@` are filled in |
+
+The defaults fit the example robot (0.5 x 0.4 m body, 0.5 m across the
+wheels). The other example robots, with their sizes from the vendors'
+descriptions:
+
+```bash
+# TurtleBot 4: Create 3 bumper reaches 0.178 m from the centre (irobot_create_description)
+ros2 launch gs_sensors_ros gz_nav2.launch.py robot_name:=tb1 camera:=oakd_rgb_camera robot_radius:=0.18
+# Husky: A200 base 0.987 m long, 0.67 m across the wheels (clearpath_platform_description;
+# Clearpath's published 990 x 670 mm)
+ros2 launch gs_sensors_ros gz_nav2.launch.py robot_name:=husky1 \
+    footprint:="[[0.494,0.335],[0.494,-0.335],[-0.494,-0.335],[-0.494,0.335]]"
+```
 
 **Keep big messages away from slow readers.** With CycloneDDS (this
 machine's RMW), a subscriber that takes longer per message than the
@@ -713,9 +728,18 @@ So the defaults keep the camera at its rate:
 - RViz's RGB and depth panels are in the config but disabled: with them on,
   every camera topic falls to ~21 Hz.
 
+Obstacles count from 0.1 m up (`min_obstacle_height`; the example robot's
+body is 0.05-0.15 m high). In the 5 M Crosslab scan a Husky passed a
+parked example robot 0.71 m clear at 0.1 and pushed it 0.96 m aside at
+0.2, and 0.1 marked no floor fuzz as obstacles on two lanes.
+
 Limits: one robot per launch (Nav2's nodes and topics are not namespaced).
 The example camera, level at 1.4 m, sees no floor nearer than ~3.7 m, so
-low obstacles close to the robot can be missed. The Gazebo world has only
+low obstacles close to the robot can be missed, whatever the threshold: a
+parked example robot first seen 2 m ahead was only its mast to Nav2, and
+was pushed aside (the Husky's camera at 0.88 m, floor from ~1.6 m,
+passed it 0.7 m clear). Tilt the camera down or mount it lower for
+close-range obstacles. The Gazebo world has only
 a floor, so nothing stops the robot at a wall of the splat model except
 what the depth camera sees.
 

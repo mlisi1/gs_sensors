@@ -31,8 +31,14 @@ ARGS = [
     ("decimation", "4", "Depth decimation for Nav2's cloud, both axes"),
     ("cloud", "true", "Colored cloud <camera>/points for RViz"),
     ("cloud_decimation", "2", "Its decimation, both axes; 1 = full resolution (5 Hz in RViz)"),
+    ("robot_radius", "0.3", "Costmap robot radius (m), used when footprint is empty; "
+                            "0.3 = the example robot, 0.18 = TurtleBot 4"),
+    ("footprint", "", "Costmap footprint polygon in base_footprint, e.g. Husky: "
+                      "[[0.494,0.335],[0.494,-0.335],[-0.494,-0.335],[-0.494,0.335]]; "
+                      "empty = the robot_radius circle"),
     ("rviz", "true", "Start RViz"),
-    ("params_template", "", "Nav2 params template (@ROBOT@, @CAMERA@, @WORLD_FRAME@); "
+    ("params_template", "", "Nav2 params template (@ROBOT@, @CAMERA@, @WORLD_FRAME@, "
+                            "@ROBOT_RADIUS@, @FOOTPRINT@); "
                             "empty = config/nav2/nav2_params.yaml.in"),
     ("rviz_template", "", "RViz config template; empty = config/nav2/nav2.rviz.in"),
 ]
@@ -44,7 +50,8 @@ def _setup(context):
     arg = {name: LaunchConfiguration(name).perform(context) for name, _, _ in ARGS}
     robot = arg["robot_name"].strip("/")
     share = FindPackageShare("gs_sensors_ros").perform(context)
-    fields = {"ROBOT": robot, "CAMERA": arg["camera"], "WORLD_FRAME": arg["world_frame"]}
+    fields = {"ROBOT": robot, "CAMERA": arg["camera"], "WORLD_FRAME": arg["world_frame"],
+              "ROBOT_RADIUS": arg["robot_radius"], "FOOTPRINT": arg["footprint"].strip() or "[]"}
     params = fill_template(abs_path(arg["params_template"]) or f"{share}/config/nav2/nav2_params.yaml.in",
                            fields, f"gs_sensors_nav2_{robot}.yaml")
     rviz = fill_template(abs_path(arg["rviz_template"]) or f"{share}/config/nav2/nav2.rviz.in",

@@ -79,7 +79,8 @@ local_costmap:
       width: 5
       height: 5
       resolution: 0.05
-      robot_radius: 0.3
+      robot_radius: @ROBOT_RADIUS@
+      footprint: "@FOOTPRINT@"  # "[]" = the circle above
       transform_tolerance: 0.3
       update_frequency: 5.0
       publish_frequency: 2.0
@@ -99,7 +100,7 @@ local_costmap:
           data_type: "PointCloud2"
           marking: true
           clearing: true
-          min_obstacle_height: 0.2
+          min_obstacle_height: 0.1  # low robot bodies; no floor false positives in the Crosslab scan
           max_obstacle_height: 1.5
           obstacle_max_range: 4.0
           raytrace_max_range: 4.5
@@ -114,7 +115,8 @@ global_costmap:
       width: 24
       height: 24
       resolution: 0.05
-      robot_radius: 0.3
+      robot_radius: @ROBOT_RADIUS@
+      footprint: "@FOOTPRINT@"  # "[]" = the circle above
       transform_tolerance: 0.3
       update_frequency: 2.0
       publish_frequency: 1.0
@@ -135,7 +137,7 @@ global_costmap:
           data_type: "PointCloud2"
           marking: true
           clearing: true
-          min_obstacle_height: 0.2
+          min_obstacle_height: 0.1  # low robot bodies; no floor false positives in the Crosslab scan
           max_obstacle_height: 1.5
           obstacle_max_range: 4.0
           raytrace_max_range: 4.5
